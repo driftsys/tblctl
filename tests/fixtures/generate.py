@@ -1,0 +1,193 @@
+#!/usr/bin/env python3
+"""Generate the committed classification fixtures without office applications."""
+
+from pathlib import Path
+from struct import pack
+from xml.sax.saxutils import escape
+from zipfile import ZIP_STORED, ZipFile, ZipInfo
+
+import xlwt
+
+ROOT = Path(__file__).resolve().parent
+REL = "http://schemas.openxmlformats.org/officeDocument/2006/relationships"
+SML = "http://schemas.openxmlformats.org/spreadsheetml/2006/main"
+WML = "http://schemas.openxmlformats.org/wordprocessingml/2006/main"
+DATA = {
+    "t0-revision-history": [
+        ["Version", "Date", "Author", "Description"],
+        ["0.1", "2026-01-10", "Alex", "Initial draft"],
+        ["0.2", "2026-01-12", "Sam", "Clarify input limits"],
+    ],
+    "t1-small": [["Item", "Value"], ["Limit", "10"]],
+    "t2-wide": [[f"Field {i}" for i in range(1, 10)], [str(i) for i in range(1, 10)]],
+    "t3-merged": [["Item", "Value"], ["Shared", ""], ["Limit", "10"]],
+}
+
+
+def archive(path, entries):
+    """Use fixed metadata and stored entries for byte-for-byte regeneration."""
+    with ZipFile(path, "w") as out:
+        for name, body in entries.items():
+            info = ZipInfo(name, (1980, 1, 1, 0, 0, 0))
+            info.compress_type = ZIP_STORED
+            info.create_system = 3
+            info.external_attr = 0o100644 << 16
+            out.writestr(info, body)
+
+
+def relationships(items):
+    return (
+        '<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">'
+        + "".join(
+            f'<Relationship Id="rId{i}" Type="{REL}/{kind}" Target="{target}"/>'
+            for i, (kind, target) in enumerate(items, 1)
+        )
+        + "</Relationships>"
+    )
+
+
+def content_types(parts):
+    return (
+        '<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types">'
+        '<Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/>'
+        + "".join(f'<Override PartName="/{p}" ContentType="{t}"/>' for p, t in parts)
+        + "</Types>"
+    )
+
+
+def xls(path, rows, merged):
+    book = xlwt.Workbook()
+    sheet = book.add_sheet("Data")
+    for r, row in enumerate(rows):
+        for c, value in enumerate(row):
+            if merged and r == 1:
+                continue
+            sheet.write(r, c, value)
+    if merged:
+        sheet.write_merge(1, 1, 0, 1, "Shared")
+    book.save(str(path))
+
+
+def xlsx(path, rows, merged):
+    body = ""
+    for r, row in enumerate(rows, 1):
+        cells = "".join(
+            f'<c r="{chr(65 + c)}{r}" t="inlineStr"><is><t>{escape(v)}</t></is></c>'
+            for c, v in enumerate(row)
+        )
+        body += f'<row r="{r}">{cells}</row>'
+    merge = '<mergeCells count="1"><mergeCell ref="A2:B2"/></mergeCells>' if merged else ""
+    archive(path, {
+        "[Content_Types].xml": content_types([
+            ("xl/workbook.xml", "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml"),
+            ("xl/worksheets/sheet1.xml", "application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"),
+        ]),
+        "_rels/.rels": relationships([("officeDocument", "xl/workbook.xml")]),
+        "xl/workbook.xml": f'<workbook xmlns="{SML}" xmlns:r="{REL}"><sheets><sheet name="Data" sheetId="1" r:id="rId1"/></sheets></workbook>',
+        "xl/_rels/workbook.xml.rels": relationships([("worksheet", "worksheets/sheet1.xml")]),
+        "xl/worksheets/sheet1.xml": f'<worksheet xmlns="{SML}"><sheetData>{body}</sheetData>{merge}</worksheet>',
+    })
+
+
+def ods(path, rows, merged):
+    body = ""
+    for r, row in enumerate(rows):
+        cells = ""
+        for c, value in enumerate(row):
+            if merged and r == 1 and c == 1:
+                cells += "<table:covered-table-cell/>"
+                continue
+            span = ' table:number-columns-spanned="2"' if merged and r == 1 and c == 0 else ""
+            cells += f'<table:table-cell office:value-type="string"{span}><text:p>{escape(value)}</text:p></table:table-cell>'
+        body += f"<table:table-row>{cells}</table:table-row>"
+    mime = "application/vnd.oasis.opendocument.spreadsheet"
+    archive(path, {
+        "mimetype": mime,
+        "META-INF/manifest.xml": f'<manifest:manifest xmlns:manifest="urn:oasis:names:tc:opendocument:xmlns:manifest:1.0" manifest:version="1.2"><manifest:file-entry manifest:full-path="/" manifest:media-type="{mime}"/><manifest:file-entry manifest:full-path="content.xml" manifest:media-type="text/xml"/></manifest:manifest>',
+        "content.xml": '<office:document-content xmlns:office="urn:oasis:names:tc:opendocument:xmlns:office:1.0" xmlns:table="urn:oasis:names:tc:opendocument:xmlns:table:1.0" xmlns:text="urn:oasis:names:tc:opendocument:xmlns:text:1.0" office:version="1.2">'
+        f'<office:body><office:spreadsheet><table:table table:name="Data">{body}</table:table></office:spreadsheet></office:body></office:document-content>',
+    })
+
+
+def docx(path, rows, merged):
+    body = ""
+    for r, row in enumerate(rows):
+        cells = ""
+        for c, value in enumerate(row):
+            if merged and r == 1 and c == 1:
+                continue
+            span = '<w:tcPr><w:gridSpan w:val="2"/></w:tcPr>' if merged and r == 1 else ""
+            cells += f"<w:tc>{span}<w:p><w:r><w:t>{escape(value)}</w:t></w:r></w:p></w:tc>"
+        body += f"<w:tr>{cells}</w:tr>"
+    grid = '<w:gridCol w:w="1440"/>' * len(rows[0])
+    archive(path, {
+        "[Content_Types].xml": content_types([
+            ("word/document.xml", "application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml"),
+        ]),
+        "_rels/.rels": relationships([("officeDocument", "word/document.xml")]),
+        "word/document.xml": f'<w:document xmlns:w="{WML}"><w:body><w:tbl><w:tblPr/><w:tblGrid>{grid}</w:tblGrid>{body}</w:tbl><w:sectPr/></w:body></w:document>',
+    })
+
+
+def varint(value):
+    """Encode a BIFF12 record identifier or payload length."""
+    result = bytearray()
+    while value >= 128:
+        result.append((value & 127) | 128)
+        value >>= 7
+    result.append(value)
+    return bytes(result)
+
+
+def record(kind, payload=b""):
+    return varint(kind) + varint(len(payload)) + payload
+
+
+def wide(value):
+    encoded = value.encode("utf-16le")
+    return pack("<I", len(encoded) // 2) + encoded
+
+
+def xlsb(path, rows):
+    """Write minimal BIFF12 workbook and worksheet parts in an OPC package."""
+    book = (
+        record(0x83)  # BrtBeginBook
+        + record(0x8F)  # BrtBeginBundleShs
+        + record(0x9C, pack("<II", 0, 1) + wide("rId1") + wide("Data"))
+        + record(0x90)  # BrtEndBundleShs
+        + record(0x84)  # BrtEndBook
+    )
+    sheet = (
+        record(0x81)  # BrtBeginSheet
+        + record(0x94, pack("<IIII", 0, len(rows) - 1, 0, len(rows[0]) - 1))
+        + record(0x91)  # BrtBeginSheetData
+    )
+    for r, row in enumerate(rows):
+        # BrtRowHdr: row, style, height, flags, one column span.
+        sheet += record(0x00, pack("<IIHBBBIII", r, 0, 300, 0, 0, 0, 1, 0, len(row) - 1))
+        for c, value in enumerate(row):
+            # BrtCellSt: column, style/flags, inline XLWideString.
+            sheet += record(0x06, pack("<II", c, 0) + wide(value))
+    sheet += record(0x92) + record(0x82)  # End sheet data and sheet.
+    archive(path, {
+        "[Content_Types].xml": content_types([
+            ("xl/workbook.bin", "application/vnd.ms-excel.sheet.binary.macroEnabled.main"),
+            ("xl/worksheets/sheet1.bin", "application/vnd.ms-excel.worksheet"),
+        ]),
+        "_rels/.rels": relationships([("officeDocument", "xl/workbook.bin")]),
+        "xl/_rels/workbook.bin.rels": relationships([("worksheet", "worksheets/sheet1.bin")]),
+        "xl/workbook.bin": book,
+        "xl/worksheets/sheet1.bin": sheet,
+    })
+
+
+def main():
+    for name, rows in DATA.items():
+        for writer in (xls, xlsx, ods, docx):
+            writer(ROOT / f"{name}.{writer.__name__}", rows, name == "t3-merged")
+    xlsb(ROOT / "t0-revision-history.xlsb", DATA["t0-revision-history"])
+    xlsb(ROOT / "t3-unknown-merges.xlsb", DATA["t1-small"])
+
+
+if __name__ == "__main__":
+    main()

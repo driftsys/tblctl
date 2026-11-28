@@ -1,0 +1,66 @@
+# Classification fixtures
+
+These files are generated test inputs, not files authored in Excel,
+LibreOffice or Word. No office application is needed to regenerate them.
+`tests/fixtures.rs` runs `tblctl classify --json` on each committed file and
+checks the exact rule, reasons, target, dimensions and summary. Normal Rust
+test runs do not use Python or regenerate files.
+
+## Coverage
+
+Each file contains one visible sheet named `Data` or one DOCX table.
+
+| File stem | Formats | Content | Rule | Exact reasons |
+| --- | --- | --- | --- | --- |
+| `t0-revision-history` | XLS, XLSX, ODS, DOCX, XLSB | Version, date, author and description, with two revision entries | T0 | `revision history` |
+| `t1-small` | XLS, XLSX, ODS, DOCX | Two columns and one data row | T1 | Empty array |
+| `t2-wide` | XLS, XLSX, ODS, DOCX | Nine columns and one data row | T2 | `columns 9 > 8` |
+| `t3-merged` | XLS, XLSX, ODS, DOCX | A horizontal merge across the first data row | T3 | `merged data cells` |
+| `t3-unknown-merges` | XLSB | The same small table as `t1-small`, without merges | T3 | `merged cells unknown (XLSB)` |
+
+T1 and T2 are unreachable for XLSB with the current reader: every non-skipped
+XLSB table carries the unknown-merge structural reason. The XLSB revision
+history fixture checks that T0 takes precedence over that reason.
+
+The revision entries are fictional sample content in actual workbook and
+DOCX packages. The DOCX and XLSX fixtures exercise revision-history detection
+through the CLI and the file readers.
+
+## Generation
+
+From the repository root:
+
+```bash
+python3 -m venv /tmp/tblctl-fixtures-venv
+/tmp/tblctl-fixtures-venv/bin/python -m pip install -r tests/fixtures/requirements.txt
+/tmp/tblctl-fixtures-venv/bin/python tests/fixtures/generate.py
+git diff --exit-code -- tests/fixtures
+```
+
+The generator uses Python 3 and the pinned `xlwt` dependency. All data lives
+in `generate.py`. ZIP entries use fixed timestamps, permissions and ordering,
+and are stored without compression to avoid compression-library differences.
+Regenerating unchanged inputs produces identical bytes.
+
+- **XLS:** `xlwt` 1.3.0 writes BIFF8 records in an OLE compound file.
+  `write_merge` writes the merged data cells. Each file is 5,632 bytes.
+- **XLSX:** Hand-built SpreadsheetML XML with inline strings, workbook and
+  worksheet relationships, content types and an `A2:B2` merge when requested.
+- **ODS:** Hand-built OpenDocument 1.2 XML. The first ZIP entry is the
+  uncompressed `mimetype`; the package also contains its manifest and content.
+  Merges use `table:number-columns-spanned` and a covered cell.
+- **DOCX:** Hand-built WordprocessingML XML with a document relationship,
+  content types, table grid and text runs. Merges use `w:gridSpan`.
+- **XLSB:** Hand-built BIFF12 records packed into a ZIP package with content
+  types and relationships. `workbook.bin` contains `BrtBeginBook`, the sheet
+  collection, `BrtBundleSh` and `BrtEndBook`. `sheet1.bin` contains sheet
+  boundaries, `BrtWsDim`, sheet-data boundaries, `BrtRowHdr` with column spans,
+  and `BrtCellSt` with UTF-16LE inline strings. Record identifiers and lengths
+  use BIFF12 variable-length encoding. There are no macros, formulas, images,
+  shared strings or merge records.
+
+The XLSB layout follows Microsoft's [MS-XLSB specification](https://learn.microsoft.com/en-us/openspecs/office_file_formats/ms-xlsb/acc8aa92-1f02-4167-99f5-84f9f676b95a),
+including its [workbook grammar](https://learn.microsoft.com/en-us/openspecs/office_file_formats/ms-xlsb/be874d90-2b52-4141-b7d7-d33426a615f3)
+and [row header example](https://learn.microsoft.com/en-us/openspecs/office_file_formats/ms-xlsb/f2852968-7ccb-4249-9ede-dbe39343f79e).
+These minimal packages are reader fixtures; opening and saving them in office
+applications has not been tested.
