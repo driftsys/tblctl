@@ -46,10 +46,10 @@ cells, formulas, images, meaningful colour, number of visible sheets).
   detected as images. In ODS, a sheet holds an image when its `table:table` in
   `content.xml` has a `draw:frame` with a `draw:image` and no `draw:object` or
   `draw:object-ole` (a chart or OLE object keeps its preview in a `draw:image`
-  and is not counted). `calamine` does not expose images in XLS or XLSB files
-  and no other reader is used, so images cannot be ruled out: every XLS table
-  gets the reason `images unknown (XLS)` and every XLSB table the reason
-  `images unknown (XLSB)`, and is T3.
+  and is not counted). In XLS and XLSB files `calamine` lists the workbook's
+  pictures (`pictures`) but not the sheet that holds each one. A workbook with
+  no pictures has no images. In one that holds pictures, every table gets the
+  reason `images unknown (XLS)` or `images unknown (XLSB)` and is T3.
 - Dates are written as `YYYY-MM-DD`, or `YYYY-MM-DD HH:MM:SS` when the time is
   not midnight, for XLSX, XLS and XLSB dates and ODS ISO dates alike. Whole
   numbers are written without a decimal point.

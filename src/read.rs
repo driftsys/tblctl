@@ -188,13 +188,11 @@ fn workbook_tables(path: &Path, file: &str) -> Result<Vec<Grid>> {
         Sheets::Ods(_) => ods::content(path).with_context(|| file.to_string())?,
         _ => Default::default(),
     };
-    // calamine reports picture positions for XLSX only, and XLS and XLSB
-    // have no reader of their own here, so their images cannot be ruled out.
-    let images_unknown = match wb {
-        Sheets::Xls(_) => Some("XLS"),
-        Sheets::Xlsb(_) => Some("XLSB"),
-        _ => None,
-    };
+    // calamine reports picture positions for XLSX only. For XLS and XLSB it
+    // lists the workbook's pictures without their sheet, so a workbook with
+    // no pictures has no images, and one with pictures cannot say which
+    // sheet holds them.
+    let images_unknown = images_unknown(&wb);
     let colours = match wb {
         Sheets::Xlsx(_) => colour::xlsx_meaningful(path),
         _ => Default::default(),
@@ -302,6 +300,21 @@ fn docx_tables(path: &Path, file: &str) -> Result<Vec<Grid>> {
             facts,
         })
         .collect())
+}
+
+/// The format name for the reason `images unknown (…)`: an XLS or XLSB
+/// workbook that holds pictures, whose sheets calamine cannot tell.
+fn images_unknown<RS: std::io::Read + std::io::Seek>(wb: &Sheets<RS>) -> Option<&'static str> {
+    let format = match wb {
+        Sheets::Xls(_) => "XLS",
+        Sheets::Xlsb(_) => "XLSB",
+        _ => return None,
+    };
+    has_pictures(wb.pictures()).then_some(format)
+}
+
+fn has_pictures(pictures: Option<Vec<(String, Vec<u8>)>>) -> bool {
+    pictures.is_some_and(|p| !p.is_empty())
 }
 
 mod ods {
@@ -474,6 +487,13 @@ mod ods {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn only_a_workbook_with_pictures_has_images_unknown() {
+        assert!(!has_pictures(None));
+        assert!(!has_pictures(Some(Vec::new())));
+        assert!(has_pictures(Some(vec![("png".into(), vec![0])])));
+    }
 
     #[test]
     fn markdown_cells_are_unescaped_and_br_becomes_a_newline() {
