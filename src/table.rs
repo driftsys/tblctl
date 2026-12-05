@@ -25,6 +25,9 @@ pub struct Facts {
     pub formulas: bool,
     /// The table or sheet holds an image.
     pub images: bool,
+    /// The reader cannot see images in this format (`XLS` or `XLSB`), so
+    /// images cannot be ruled out. Holds the format name for the reason.
+    pub images_unknown: Option<&'static str>,
     /// Data cells carry meaningful colour (XLSX only).
     pub colour: bool,
     /// Number of visible sheets in the source workbook (1 for other formats).
