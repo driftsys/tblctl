@@ -16,6 +16,8 @@ anstream = "1"
 anstyle = "1"
 serde_json = { version = "1", features = ["preserve_order"] }
 serde = { version = "1", features = ["derive"] }
+# src/colour.rs numbers rows and cells without `r` as calamine does: check
+# that on upgrade (tests/convert.rs: colour_in_a_sheet_without_cell_references_is_t3).
 calamine = { version = "0.38", features = ["picture", "dates"] }
 csv = "1.4.0"
 rust_xlsxwriter = "0.102.0"

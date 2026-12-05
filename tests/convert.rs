@@ -1541,24 +1541,30 @@ fn colour_in_a_sheet_without_cell_references_is_t3() {
             .write_string_with_format(3, 1, "item 2", &fill())
             .unwrap();
     });
-    let mut body = String::from("<worksheet><sheetData>");
-    // Only the last cell of the table is coloured, so numbering that is one
-    // row or column too high moves the colour outside the table. The unit
-    // tests in `src/colour.rs` cover numbering that is too low.
-    for r in 0..5 {
-        let s = u32::from(r == 4);
-        body.push_str(&format!(
-            "<row><c t=\"inlineStr\"><is><t>k{r}</t></is></c>\
-             <c s=\"{s}\" t=\"inlineStr\"><is><t>v{r}</t></is></c></row>"
-        ));
-    }
-    body.push_str("</sheetData></worksheet>");
-    let bare = d.path().join("bare.xlsx");
-    replace_zip_entry(&written, &bare, "xl/worksheets/sheet1.xml", &body);
+    // One coloured cell per case. In the last cell of the table, numbering
+    // that is one row or column too high moves the colour outside the table.
+    // In the first data row, numbering that is one row too low moves it into
+    // the header, which is ignored. Either way the table would be T1, so this
+    // catches the colour reader drifting from `calamine`'s numbering.
+    for (case, coloured) in [("last", (4, 1)), ("first", (1, 1))] {
+        let mut body = String::from("<worksheet><sheetData>");
+        for r in 0..5 {
+            let s = |c| u32::from(coloured == (r, c));
+            body.push_str(&format!(
+                "<row><c s=\"{}\" t=\"inlineStr\"><is><t>k{r}</t></is></c>\
+                 <c s=\"{}\" t=\"inlineStr\"><is><t>v{r}</t></is></c></row>",
+                s(0),
+                s(1)
+            ));
+        }
+        body.push_str("</sheetData></worksheet>");
+        let bare = d.path().join(format!("bare-{case}.xlsx"));
+        replace_zip_entry(&written, &bare, "xl/worksheets/sheet1.xml", &body);
 
-    let (rule, reasons) = classify_one(&bare);
-    assert_eq!(rule, "t3");
-    assert_eq!(reasons, ["colour"]);
+        let (rule, reasons) = classify_one(&bare);
+        assert_eq!(rule, "t3", "{case}");
+        assert_eq!(reasons, ["colour"], "{case}");
+    }
 }
 
 #[test]
