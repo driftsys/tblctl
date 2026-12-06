@@ -144,6 +144,9 @@ pub fn classify(grids: &[Grid], limits: &Limits) -> Vec<Verdict> {
             if g.facts.images {
                 structure.push("images".into());
             }
+            if let Some(format) = g.facts.images_unknown {
+                structure.push(format!("images unknown ({format})"));
+            }
             if g.facts.colour {
                 structure.push("colour".into());
             }
@@ -323,6 +326,7 @@ mod tests {
             |f: &mut Facts| f.data_merges = true,
             |f: &mut Facts| f.merges_unknown = true,
             |f: &mut Facts| f.images = true,
+            |f: &mut Facts| f.images_unknown = Some("XLS"),
             |f: &mut Facts| f.colour = true,
             |f: &mut Facts| f.visible_sheets = 2,
         ] {
@@ -336,5 +340,16 @@ mod tests {
             .reasons
             .iter()
             .any(|r| r == "colour"));
+    }
+
+    #[test]
+    fn xls_and_xlsb_images_are_unknown_and_t3() {
+        for format in ["XLS", "XLSB"] {
+            let mut g = grid(&[&["a"], &["1"]]);
+            g.facts.images_unknown = Some(format);
+            let v = classify(&[g], &LIMITS);
+            assert_eq!(v[0].rule, Rule::T3);
+            assert_eq!(v[0].reasons, [format!("images unknown ({format})")]);
+        }
     }
 }

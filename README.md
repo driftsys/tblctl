@@ -100,9 +100,12 @@ file. The output is byte-identical for the same input.
 Merged data cells are detected in XLSX, XLS, ODS and DOCX. They cannot be read
 from XLSB, so every XLSB table is T3 (link) with the reason
 `merged cells
-unknown (XLSB)`. Images are detected in XLSX and DOCX, not in XLS,
-XLSB or ODS. In XLSX, only the pictures that `calamine` reports count as images;
-charts and shapes are not detected as images.
+unknown (XLSB)`. Images are detected in XLSX, ODS and DOCX. In XLS
+and XLSB, `calamine` lists a workbook's pictures but not their sheet, so every
+table of a workbook that holds pictures is T3 with the reason
+`images unknown (XLS)` or `images unknown (XLSB)`. In XLSX, only the pictures
+that `calamine` reports count as images, and in ODS only pictures
+(`draw:image`); charts and shapes are not detected as images.
 
 Meaningful cell colour is detected in XLSX and XLSM and makes a table T3 with
 the reason `colour`. Meaningful colour is fills and font colours that are not

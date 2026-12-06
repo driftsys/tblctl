@@ -478,7 +478,7 @@ fn ods(path: &Path, table: &str) {
     z.start_file("content.xml", stored).unwrap();
     write!(
         z,
-        r#"<?xml version="1.0" encoding="UTF-8"?><office:document-content xmlns:office="urn:oasis:names:tc:opendocument:xmlns:office:1.0" xmlns:table="urn:oasis:names:tc:opendocument:xmlns:table:1.0" xmlns:text="urn:oasis:names:tc:opendocument:xmlns:text:1.0" office:version="1.2"><office:body><office:spreadsheet>{table}</office:spreadsheet></office:body></office:document-content>"#
+        r#"<?xml version="1.0" encoding="UTF-8"?><office:document-content xmlns:office="urn:oasis:names:tc:opendocument:xmlns:office:1.0" xmlns:table="urn:oasis:names:tc:opendocument:xmlns:table:1.0" xmlns:text="urn:oasis:names:tc:opendocument:xmlns:text:1.0" xmlns:draw="urn:oasis:names:tc:opendocument:xmlns:drawing:1.0" xmlns:xlink="http://www.w3.org/1999/xlink" office:version="1.2"><office:body><office:spreadsheet>{table}</office:spreadsheet></office:body></office:document-content>"#
     )
     .unwrap();
     z.finish().unwrap();
@@ -531,6 +531,76 @@ fn ods_merged_data_cell_is_t3_and_merged_header_is_flattened() {
     assert_eq!(
         std::fs::read_to_string(&out).unwrap(),
         "| Both | Both |\n|---|---|\n| 1 | 2 |\n"
+    );
+}
+
+#[test]
+fn ods_image_is_t3_on_its_own_sheet_only() {
+    let d = tempfile::tempdir().unwrap();
+    // Distinct values, so that no table is a duplicate of another.
+    let rows = |v: &str| {
+        format!(
+            "<table:table-row>{}</table:table-row><table:table-row>{}</table:table-row>",
+            ods_cell("k", ""),
+            ods_cell(v, "")
+        )
+    };
+    let picture = r#"<table:shapes><draw:frame draw:name="p"><draw:image xlink:href="Pictures/p.png"/></draw:frame></table:shapes>"#;
+    let chart = r#"<table:shapes><draw:frame draw:name="c"><draw:object xlink:href="./Object 1"/><draw:image xlink:href="./ObjectReplacements/Object 1"/></draw:frame></table:shapes>"#;
+    let plain = d.path().join("plain.ods");
+    ods(
+        &plain,
+        &format!(r#"<table:table table:name="S">{}</table:table>"#, rows("1")),
+    );
+    let charted = d.path().join("chart.ods");
+    ods(
+        &charted,
+        &format!(
+            r#"<table:table table:name="S">{chart}{}</table:table>"#,
+            rows("2")
+        ),
+    );
+    let two = d.path().join("two.ods");
+    ods(
+        &two,
+        &format!(
+            r#"<table:table table:name="A">{}</table:table><table:table table:name="B">{picture}{}</table:table>"#,
+            rows("3"),
+            rows("4")
+        ),
+    );
+    let in_cell = d.path().join("cell.ods");
+    ods(
+        &in_cell,
+        &format!(
+            r#"<table:table table:name="S"><table:table-row>{}{}</table:table-row><table:table-row>{}<table:table-cell><draw:frame><draw:image xlink:href="Pictures/q.png"><text:p/></draw:image></draw:frame></table:table-cell></table:table-row></table:table>"#,
+            ods_cell("k", ""),
+            ods_cell("v", ""),
+            ods_cell("5", "")
+        ),
+    );
+    let v = classify_json(&[plain, charted, two, in_cell]);
+    assert_eq!(rule_of(&v, 0), ("t1".to_string(), vec![]), "{v}");
+    assert_eq!(rule_of(&v, 1), ("t1".to_string(), vec![]), "{v}");
+    assert_eq!(v[2]["table"], "A", "{v}");
+    assert_eq!(
+        rule_of(&v, 2),
+        ("t3".to_string(), vec!["2 visible sheets".to_string()]),
+        "{v}"
+    );
+    assert_eq!(v[3]["table"], "B", "{v}");
+    assert_eq!(
+        rule_of(&v, 3),
+        (
+            "t3".to_string(),
+            vec!["2 visible sheets".to_string(), "images".to_string()]
+        ),
+        "{v}"
+    );
+    assert_eq!(
+        rule_of(&v, 4),
+        ("t3".to_string(), vec!["images".to_string()]),
+        "{v}"
     );
 }
 

@@ -184,10 +184,15 @@ fn workbook_tables(path: &Path, file: &str) -> Result<Vec<Grid>> {
         .map(|p| p.sheet_name)
         .collect();
     let any_unmatched_picture = pictures.iter().any(String::is_empty);
-    let mut ods_merges = match wb {
-        Sheets::Ods(_) => ods::merges(path).with_context(|| file.to_string())?,
+    let mut ods_content = match wb {
+        Sheets::Ods(_) => ods::content(path).with_context(|| file.to_string())?,
         _ => Default::default(),
     };
+    // calamine reports picture positions for XLSX only. For XLS and XLSB it
+    // lists the workbook's pictures without their sheet, so a workbook with
+    // no pictures has no images, and one with pictures cannot say which
+    // sheet holds them.
+    let images_unknown = images_unknown(&wb);
     let colours = match wb {
         Sheets::Xlsx(_) => colour::xlsx_meaningful(path),
         _ => Default::default(),
@@ -207,7 +212,7 @@ fn workbook_tables(path: &Path, file: &str) -> Result<Vec<Grid>> {
             .map(|f| f.used_cells().any(|(_, _, s)| !s.is_empty()))
             .unwrap_or(false);
         let merges = match &wb {
-            Sheets::Ods(_) => ods_merges.remove(name).unwrap_or_default(),
+            Sheets::Ods(_) => ods_content.merges.remove(name).unwrap_or_default(),
             _ => merges(&mut wb, name),
         };
         let (r1, c1) = range.end().unwrap_or((0, 0));
@@ -250,7 +255,10 @@ fn workbook_tables(path: &Path, file: &str) -> Result<Vec<Grid>> {
                 data_merges,
                 merges_unknown: matches!(wb, Sheets::Xlsb(_)),
                 formulas,
-                images: any_unmatched_picture || pictures.iter().any(|p| p == name),
+                images: any_unmatched_picture
+                    || pictures.iter().any(|p| p == name)
+                    || ods_content.images.contains(name),
+                images_unknown,
                 colour: match (colours.get(name), range.start(), range.end()) {
                     (Some(c), Some(start), Some(end)) => c.meaningful(start, end),
                     _ => false,
@@ -294,12 +302,27 @@ fn docx_tables(path: &Path, file: &str) -> Result<Vec<Grid>> {
         .collect())
 }
 
+/// The format name for the reason `images unknown (…)`: an XLS or XLSB
+/// workbook that holds pictures, whose sheets calamine cannot tell.
+fn images_unknown<RS: std::io::Read + std::io::Seek>(wb: &Sheets<RS>) -> Option<&'static str> {
+    let format = match wb {
+        Sheets::Xls(_) => "XLS",
+        Sheets::Xlsb(_) => "XLSB",
+        _ => return None,
+    };
+    has_pictures(wb.pictures()).then_some(format)
+}
+
+fn has_pictures(pictures: Option<Vec<(String, Vec<u8>)>>) -> bool {
+    pictures.is_some_and(|p| !p.is_empty())
+}
+
 mod ods {
     use anyhow::Result;
     use calamine::Dimensions;
     use quick_xml::events::Event;
     use quick_xml::Reader;
-    use std::collections::HashMap;
+    use std::collections::{HashMap, HashSet};
     use std::io::Read as _;
     use std::path::Path;
 
@@ -311,17 +334,36 @@ mod ods {
             .unwrap_or(1)
     }
 
-    /// Merged ranges of each sheet of an ODS file, read from `content.xml`
-    /// (`table:number-rows-spanned` and `table:number-columns-spanned`), in
-    /// the same absolute positions calamine uses.
-    pub fn merges(path: &Path) -> Result<HashMap<String, Vec<Dimensions>>> {
+    /// What `content.xml` of an ODS file says about each sheet, keyed by
+    /// sheet name.
+    #[derive(Debug, Default)]
+    pub struct Content {
+        /// Merged ranges (`table:number-rows-spanned` and
+        /// `table:number-columns-spanned`), in the same absolute positions
+        /// calamine uses.
+        pub merges: HashMap<String, Vec<Dimensions>>,
+        /// Sheets that hold a picture: a `draw:frame` with a `draw:image` and
+        /// no embedded object. A chart or OLE object (`draw:object`,
+        /// `draw:object-ole`) keeps its preview in a `draw:image` and is not
+        /// a picture, as in XLSX.
+        pub images: HashSet<String>,
+    }
+
+    /// Reads merged ranges and pictures of each sheet from `content.xml`.
+    pub fn content(path: &Path) -> Result<Content> {
         let mut zip = zip::ZipArchive::new(std::fs::File::open(path)?)?;
         let mut xml = String::new();
         zip.by_name("content.xml")?.read_to_string(&mut xml)?;
-        let mut reader = Reader::from_str(&xml);
-        let mut out: HashMap<String, Vec<Dimensions>> = HashMap::new();
-        let mut sheet = String::new();
+        parse(&xml)
+    }
+
+    fn parse(xml: &str) -> Result<Content> {
+        let mut reader = Reader::from_str(xml);
+        let mut out = Content::default();
+        let mut sheet: Option<String> = None;
         let (mut row, mut col, mut row_repeat) = (0u32, 0u32, 1u32);
+        // One entry per open `draw:frame`: (holds an image, holds an object).
+        let mut frames: Vec<(bool, bool)> = Vec::new();
         loop {
             let event = reader.read_event()?;
             let empty = matches!(event, Event::Empty(_));
@@ -329,17 +371,22 @@ mod ods {
                 Event::Eof => break,
                 Event::Start(e) | Event::Empty(e) => match e.name().as_ref() {
                     "table:table" => {
-                        sheet = e
-                            .attributes()
-                            .flatten()
-                            .find(|a| a.key.as_ref() == "table:name")
-                            .map(|a| {
-                                let raw = a.value.into_owned();
-                                quick_xml::escape::unescape(&raw)
-                                    .map_or_else(|_| raw.clone(), |v| v.into_owned())
-                            })
-                            .unwrap_or_default();
+                        sheet = Some(
+                            e.attributes()
+                                .flatten()
+                                .find(|a| a.key.as_ref() == "table:name")
+                                .map(|a| {
+                                    let raw = a.value.into_owned();
+                                    quick_xml::escape::unescape(&raw)
+                                        .map_or_else(|_| raw.clone(), |v| v.into_owned())
+                                })
+                                .unwrap_or_default(),
+                        );
                         row = 0;
+                        frames.clear();
+                        if empty {
+                            sheet = None;
+                        }
                     }
                     "table:table-row" => {
                         col = 0;
@@ -353,29 +400,100 @@ mod ods {
                             let rows = number(&e, "table:number-rows-spanned");
                             let cols = number(&e, "table:number-columns-spanned");
                             if rows > 1 || cols > 1 {
-                                out.entry(sheet.clone()).or_default().push(Dimensions::new(
-                                    (row, col),
-                                    (row.saturating_add(rows - 1), col.saturating_add(cols - 1)),
-                                ));
+                                out.merges
+                                    .entry(sheet.clone().unwrap_or_default())
+                                    .or_default()
+                                    .push(Dimensions::new(
+                                        (row, col),
+                                        (
+                                            row.saturating_add(rows - 1),
+                                            col.saturating_add(cols - 1),
+                                        ),
+                                    ));
                             }
                         }
                         col = col.saturating_add(number(&e, "table:number-columns-repeated"));
                     }
+                    "draw:frame" if !empty => frames.push((false, false)),
+                    "draw:image" => match (frames.last_mut(), &sheet) {
+                        (Some(f), _) => f.0 = true,
+                        (None, Some(s)) => {
+                            out.images.insert(s.clone());
+                        }
+                        (None, None) => {}
+                    },
+                    "draw:object" | "draw:object-ole" => {
+                        if let Some(f) = frames.last_mut() {
+                            f.1 = true;
+                        }
+                    }
                     _ => {}
                 },
-                Event::End(e) if e.name().as_ref() == "table:table-row" => {
-                    row = row.saturating_add(row_repeat);
-                }
+                Event::End(e) => match e.name().as_ref() {
+                    "table:table-row" => row = row.saturating_add(row_repeat),
+                    "table:table" => {
+                        sheet = None;
+                        frames.clear();
+                    }
+                    "draw:frame" => {
+                        if let (Some((true, false)), Some(s)) = (frames.pop(), &sheet) {
+                            out.images.insert(s.clone());
+                        }
+                    }
+                    _ => {}
+                },
                 _ => {}
             }
         }
         Ok(out)
+    }
+
+    #[cfg(test)]
+    mod tests {
+        use super::*;
+
+        fn images(body: &str) -> Vec<String> {
+            let mut v: Vec<String> = parse(body).unwrap().images.into_iter().collect();
+            v.sort();
+            v
+        }
+
+        #[test]
+        fn a_picture_marks_only_its_own_sheet() {
+            let xml = r#"<office:spreadsheet>
+                <table:table table:name="A"><table:table-row><table:table-cell/></table:table-row></table:table>
+                <table:table table:name="B"><table:shapes><draw:frame><draw:image xlink:href="Pictures/p.png"/></draw:frame></table:shapes>
+                <table:table-row><table:table-cell><draw:frame><draw:image xlink:href="Pictures/q.png"><text:p/></draw:image></draw:frame></table:table-cell></table:table-row></table:table>
+                </office:spreadsheet>"#;
+            assert_eq!(images(xml), ["B"]);
+        }
+
+        #[test]
+        fn a_chart_preview_is_not_a_picture() {
+            let xml = r#"<table:table table:name="A"><table:shapes><draw:frame><draw:object xlink:href="./Object 1"/><draw:image xlink:href="./ObjectReplacements/Object 1"/></draw:frame></table:shapes></table:table>"#;
+            assert!(images(xml).is_empty());
+        }
+
+        #[test]
+        fn merges_are_still_read() {
+            let xml = r#"<table:table table:name="A"><table:table-row><table:table-cell table:number-columns-spanned="2"/></table:table-row></table:table>"#;
+            let c = parse(xml).unwrap();
+            assert_eq!(c.merges["A"], [Dimensions::new((0, 0), (0, 1))]);
+            assert!(c.images.is_empty());
+        }
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn only_a_workbook_with_pictures_has_images_unknown() {
+        assert!(!has_pictures(None));
+        assert!(!has_pictures(Some(Vec::new())));
+        assert!(has_pictures(Some(vec![("png".into(), vec![0])])));
+    }
 
     #[test]
     fn markdown_cells_are_unescaped_and_br_becomes_a_newline() {

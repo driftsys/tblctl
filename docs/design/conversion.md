@@ -41,10 +41,15 @@ cells, formulas, images, meaningful colour, number of visible sheets).
   style 0 is uncoloured. The header is the first row of the used range. The rule
   is [AD-0006](../decisions/0006-meaningful-colour-rule.md). For XLS, XLSB, ODS
   and DOCX colour is not detected.
-- Images are detected for XLSX only. `calamine` does not expose images in XLS,
-  XLSB or ODS files, so a table with images in those formats is not marked. In
-  XLSX, only the pictures that `calamine` reports (`pictures_with_metadata`)
-  count; charts and shapes are not detected as images.
+- Images are detected for XLSX and ODS. In XLSX, only the pictures that
+  `calamine` reports (`pictures_with_metadata`) count; charts and shapes are not
+  detected as images. In ODS, a sheet holds an image when its `table:table` in
+  `content.xml` has a `draw:frame` with a `draw:image` and no `draw:object` or
+  `draw:object-ole` (a chart or OLE object keeps its preview in a `draw:image`
+  and is not counted). In XLS and XLSB files `calamine` lists the workbook's
+  pictures (`pictures`) but not the sheet that holds each one. A workbook with
+  no pictures has no images. In one that holds pictures, every table gets the
+  reason `images unknown (XLS)` or `images unknown (XLSB)` and is T3.
 - Dates are written as `YYYY-MM-DD`, or `YYYY-MM-DD HH:MM:SS` when the time is
   not midnight, for XLSX, XLS and XLSB dates and ODS ISO dates alike. Whole
   numbers are written without a decimal point.
@@ -156,7 +161,7 @@ envelope. `classify` and `check` report each unreadable file and continue;
 
 - Colour detection for XLS, XLSB, ODS and DOCX (see Readers).
 - OCR of table pictures (out of scope for v0.1).
-- Merges in XLSB files (XLSB tables are T3), and images in XLS, XLSB and ODS
-  files (see Readers).
+- Merges in XLSB files, and images in XLS and XLSB files (these tables are T3,
+  see Readers).
 - A link stub for a source on another Windows drive than `--out`: the relative
   path is not valid.
