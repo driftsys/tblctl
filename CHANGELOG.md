@@ -1,5 +1,16 @@
 # Changelog
 
+## [0.2.2] (2026-12-06)
+
+### Bug Fixes
+
+- **classify:** detect images in ODS, mark XLS and XLSB images unknown ([#17])
+  ([7d01118])
+
+[0.2.2]: https://github.com/driftsys/tblctl/compare/v0.2.1...v0.2.2
+[7d01118]: https://github.com/driftsys/tblctl/commit/7d01118
+[#17]: https://github.com/driftsys/tblctl/issues/17
+
 ## [0.2.1] (2026-12-06)
 
 ### Documentation
