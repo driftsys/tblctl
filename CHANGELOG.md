@@ -1,5 +1,23 @@
 # Changelog
 
+## [0.2.1] (2026-12-06)
+
+### Documentation
+
+- **repo:** remove repeated issue references from the 0.2.0 changelog ([#14])
+  ([4314e7d])
+
+### Bug Fixes
+
+- **classify:** detect colour without cell references and in x14 formats ([#15])
+  ([7d47838])
+
+[0.2.1]: https://github.com/driftsys/tblctl/compare/v0.2.0...v0.2.1
+[4314e7d]: https://github.com/driftsys/tblctl/commit/4314e7d
+[#14]: https://github.com/driftsys/tblctl/issues/14
+[7d47838]: https://github.com/driftsys/tblctl/commit/7d47838
+[#15]: https://github.com/driftsys/tblctl/issues/15
+
 ## [0.2.0] (2026-11-27)
 
 ### Features
