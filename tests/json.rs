@@ -79,9 +79,39 @@ fn check_envelope_has_results_summary_and_no_errors() {
     assert_eq!(v["results"][0]["status"], "pass");
     assert_eq!(v["results"][1]["status"], "fail");
     assert_eq!(v["results"][2]["status"], "pass");
-    assert_eq!(v["summary"], json!({"tables": 3, "pass": 2, "fail": 1}));
+    assert_eq!(
+        v["summary"],
+        json!({"tables": 3, "pass": 2, "fail": 1, "review": 0})
+    );
     assert_eq!(v["errors"], json!([]));
     assert_eq!(stderr, "");
+}
+
+#[test]
+fn check_reports_review_in_results_and_summary_with_and_without_strict() {
+    let d = tempfile::tempdir().unwrap();
+    let review = format!("| h |\n|---|\n| **{}** |\n", "x".repeat(118));
+    let a = md(&d, "a.md", &format!("{SMALL}\n{review}"));
+    for (strict, want) in [(false, 0), (true, 1)] {
+        let mut args = vec![p("check"), p("--json")];
+        if strict {
+            args.push(p("--strict"));
+        }
+        args.push(&a);
+        let (code, v, _) = run(&args);
+        assert_eq!(code, want, "strict {strict}");
+        assert_eq!(v["schema"], "tblctl/check/v1");
+        assert_eq!(v["results"][0]["status"], "pass");
+        assert_eq!(v["results"][1]["status"], "review");
+        assert_eq!(
+            v["results"][1]["reasons"],
+            json!(["cell 122 > 120", "text 118 <= 120 without markup"])
+        );
+        assert_eq!(
+            v["summary"],
+            json!({"tables": 2, "pass": 1, "fail": 0, "review": 1})
+        );
+    }
 }
 
 #[test]
@@ -90,7 +120,10 @@ fn check_reports_a_read_error() {
     let (code, v, _) = run(&[p("check"), p("--json"), &d.path().join("no.md")]);
     assert_eq!(code, 2);
     assert_eq!(v["errors"][0]["code"], "read_failed");
-    assert_eq!(v["summary"], json!({"tables": 0, "pass": 0, "fail": 0}));
+    assert_eq!(
+        v["summary"],
+        json!({"tables": 0, "pass": 0, "fail": 0, "review": 0})
+    );
 }
 
 #[test]
@@ -320,7 +353,10 @@ fn an_error_wins_over_a_failed_table_and_both_are_reported() {
     let (code, v, _) = run(&[p("check"), p("--json"), &missing, &big]);
     assert_eq!(code, 2);
     assert_eq!(v["results"][0]["status"], "fail");
-    assert_eq!(v["summary"], json!({"tables": 1, "pass": 0, "fail": 1}));
+    assert_eq!(
+        v["summary"],
+        json!({"tables": 1, "pass": 0, "fail": 1, "review": 0})
+    );
     assert_eq!(v["errors"][0]["code"], "read_failed");
 }
 

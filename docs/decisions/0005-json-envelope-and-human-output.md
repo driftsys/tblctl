@@ -43,8 +43,10 @@ exactly one pretty-printed JSON object to stdout, also when an error occurs:
   when nothing is written; `export` one object per worksheet written (`table`,
   `sheet`, `rows`, `columns`).
 - `summary`: `classify` `{tables, t0, t1, t2, t3}`; `check`
-  `{tables, pass, fail}`; `import` `{written}` (0 or 1); `export`
-  `{out, sheets}`, where `out` is `null` when nothing was written.
+  `{tables, pass, fail, review}` (`review` added by
+  [AD-0007](0007-check-review-conditions.md) within v1); `import` `{written}` (0
+  or 1); `export` `{out, sheets}`, where `out` is `null` when nothing was
+  written.
 - `errors`: one object per operational error with `code`, `message` and `file`,
   a `hint` when there is one, and the fields of its code. The codes are stable:
   `read_failed`, `unsupported_type`, `no_table`, `several_tables` (with
@@ -61,12 +63,13 @@ Human output:
 
 - Every command's `--help` has an `Examples:` section, and the top-level help
   ends with a link to the README.
-- `check` text output ends with `N tables: P passed, F failed`; `classify` text
-  output ends with `N tables: a T0, b T1, c T2, d T3`. One table is written
-  `1 table`. When every input fails to read, the summary line is left out.
-- The state word of `check` (`PASS` green, `FAIL` red) and the rule of
-  `classify` (T0 dim, T1 and T2 green, T3 yellow) are coloured only when stdout
-  is a terminal. `NO_COLOR` with a non-empty value turns colour off;
+- `check` text output ends with `N tables: P passed, F failed, R review`
+  (`R review` added by AD-0007); `classify` text output ends with
+  `N tables: a T0, b T1, c T2, d T3`. One table is written `1 table`. When every
+  input fails to read, the summary line is left out.
+- The state word of `check` (`PASS` green, `FAIL` red, `REVIEW` yellow) and the
+  rule of `classify` (T0 dim, T1 and T2 green, T3 yellow) are coloured only when
+  stdout is a terminal. `NO_COLOR` with a non-empty value turns colour off;
   `CLICOLOR_FORCE` with a non-empty value turns it on when stdout is not a
   terminal. `NO_COLOR` wins over `CLICOLOR_FORCE`. Alignment is the same with
   and without colour.
@@ -87,4 +90,4 @@ pixctl and diagctl are asked to adopt the same envelope.
   stderr, or use `--json`.
 
 Satisfies: [issue #1](https://github.com/driftsys/tblctl/issues/1) Related:
-AD-0001, AD-0002, AD-0003
+AD-0001, AD-0002, AD-0003, AD-0007

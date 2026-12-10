@@ -152,6 +152,228 @@ pub fn visible_len(cell: &str) -> usize {
     n
 }
 
+/// Number of characters of the visible text of a cell: [`visible_len`]
+/// without the inline markup that renders as no text. On top of what
+/// `visible_len` drops, it drops:
+///
+/// - an inline HTML tag such as `<b>`, `</span>` or `<td colspan="2">`, and
+///   an HTML comment; `<br>` still counts as 1 character;
+/// - the backticks of a code span, and the one space that pads each side of
+///   it when both sides have one;
+/// - emphasis and strikethrough delimiters (`*`, `**`, `_`, `__`, `~`, `~~`
+///   and runs of three `*` or `_`) when a closing run of the same character
+///   and length matches an opening run, with simplified flanking rules: an
+///   opening run is followed by a non-space, a closing run follows a
+///   non-space, and `_` does not open or close inside a word;
+///
+/// and counts a numeric character reference or a common named entity
+/// (`&amp;`, `&nbsp;`, `&mdash;`, …) as 1 character. Link text is measured the
+/// same way. Anything it does not recognise as markup counts as text, so the
+/// result is never more than `visible_len` and errs towards counting markup.
+pub fn text_len(cell: &str) -> usize {
+    enum Tok {
+        Text(usize),
+        Delim {
+            ch: char,
+            len: usize,
+            open: bool,
+            close: bool,
+        },
+    }
+    let mut toks = Vec::new();
+    let mut prev: Option<char> = None;
+    let mut rest = cell;
+    while let Some(c) = rest.chars().next() {
+        if c == '\\' {
+            if let Some(e) = rest[1..].chars().next().filter(char::is_ascii_punctuation) {
+                toks.push(Tok::Text(1));
+                prev = Some(e);
+                rest = &rest[2..];
+                continue;
+            }
+        }
+        if c == '<' {
+            if let Some((len, br)) = html_tag(rest) {
+                if br {
+                    toks.push(Tok::Text(1));
+                }
+                prev = Some('>');
+                rest = &rest[len..];
+                continue;
+            }
+        }
+        if c == '&' {
+            if let Some(len) = entity(rest) {
+                toks.push(Tok::Text(1));
+                prev = Some(';');
+                rest = &rest[len..];
+                continue;
+            }
+        }
+        if c == '`' {
+            let run = rest.chars().take_while(|x| *x == '`').count();
+            match code_span_end(rest, run) {
+                Some(end) => {
+                    let inner = &rest[run..end - run];
+                    let padded = inner.len() >= 2
+                        && inner.starts_with(' ')
+                        && inner.ends_with(' ')
+                        && !inner.trim().is_empty();
+                    let n = inner.chars().count();
+                    toks.push(Tok::Text(if padded { n - 2 } else { n }));
+                    rest = &rest[end..];
+                }
+                None => {
+                    toks.push(Tok::Text(run));
+                    rest = &rest[run..];
+                }
+            }
+            prev = Some('`');
+            continue;
+        }
+        let bang = usize::from(c == '!' && rest[1..].starts_with('['));
+        if c == '[' || bang == 1 {
+            let after = &rest[bang + 1..];
+            let link = after.find("](").and_then(|close| {
+                url_end(&after[close + 2..]).map(|end| (close, bang + 1 + close + 2 + end + 1))
+            });
+            if let Some((close, skip)) = link {
+                toks.push(Tok::Text(text_len(&after[..close])));
+                prev = Some(')');
+                rest = &rest[skip..];
+                continue;
+            }
+        }
+        if matches!(c, '*' | '_' | '~') {
+            let len = rest.chars().take_while(|x| *x == c).count();
+            let next = rest[len..].chars().next();
+            let space = |x: Option<char>| x.is_none_or(char::is_whitespace);
+            let word = |x: Option<char>| x.is_some_and(char::is_alphanumeric);
+            let mut open = !space(next);
+            let mut close = !space(prev);
+            if c == '_' {
+                open &= !word(prev);
+                close &= !word(next);
+            }
+            let max = if c == '~' { 2 } else { 3 };
+            toks.push(if len <= max {
+                Tok::Delim {
+                    ch: c,
+                    len,
+                    open,
+                    close,
+                }
+            } else {
+                Tok::Text(len)
+            });
+            prev = Some(c);
+            rest = &rest[len..];
+            continue;
+        }
+        toks.push(Tok::Text(1));
+        prev = Some(c);
+        rest = &rest[c.len_utf8()..];
+    }
+    // Pair each closing run with the nearest earlier opening run of the same
+    // character and length; openers between them stay unpaired.
+    let mut paired = vec![false; toks.len()];
+    let mut openers: Vec<usize> = Vec::new();
+    for i in 0..toks.len() {
+        let Tok::Delim {
+            ch,
+            len,
+            open,
+            close,
+        } = toks[i]
+        else {
+            continue;
+        };
+        if close {
+            let found = openers.iter().rposition(
+                |&j| matches!(toks[j], Tok::Delim { ch: c, len: l, .. } if c == ch && l == len),
+            );
+            if let Some(k) = found {
+                paired[openers[k]] = true;
+                paired[i] = true;
+                openers.truncate(k);
+                continue;
+            }
+        }
+        if open {
+            openers.push(i);
+        }
+    }
+    toks.iter()
+        .zip(paired)
+        .map(|(t, p)| match t {
+            Tok::Text(n) => *n,
+            Tok::Delim { .. } if p => 0,
+            Tok::Delim { len, .. } => *len,
+        })
+        .sum()
+}
+
+/// If `s` opens with an inline HTML tag or an HTML comment, returns its byte
+/// length and whether it is a `<br>` tag. A tag is `<`, an optional `/`, a
+/// letter, letters, digits or `-`, then `>`, `/>` or a space and attributes up
+/// to the next `>`, with no `<` or line break before it.
+fn html_tag(s: &str) -> Option<(usize, bool)> {
+    if let Some(body) = s.strip_prefix("<!--") {
+        return body.find("-->").map(|e| (4 + e + 3, false));
+    }
+    let after = &s[1..];
+    let closing = after.starts_with('/');
+    let name_at = 1 + usize::from(closing);
+    let name: String = s[name_at..]
+        .chars()
+        .take_while(|c| c.is_ascii_alphanumeric() || *c == '-')
+        .collect();
+    if !name.starts_with(|c: char| c.is_ascii_alphabetic()) {
+        return None;
+    }
+    let tail = &s[name_at + name.len()..];
+    if !tail.starts_with(['>', '/', ' ', '\t']) {
+        return None;
+    }
+    let end = tail.find('>')?;
+    if tail[..end].contains(['<', '\n']) {
+        return None;
+    }
+    if tail.starts_with('/') && end != 1 {
+        return None;
+    }
+    let br = !closing && name.eq_ignore_ascii_case("br");
+    Some((name_at + name.len() + end + 1, br))
+}
+
+/// Named entities counted as one character by [`text_len`]. An unknown name
+/// such as `&foo;` renders as written and counts as text.
+const ENTITIES: &[&str] = &[
+    "amp", "lt", "gt", "quot", "apos", "nbsp", "copy", "reg", "trade", "hellip", "mdash", "ndash",
+    "laquo", "raquo", "lsquo", "rsquo", "ldquo", "rdquo", "times", "divide", "deg", "plusmn",
+    "middot", "bull", "euro", "pound", "yen", "cent", "sect", "para", "micro", "larr", "rarr",
+    "uarr", "darr", "harr", "le", "ge", "ne", "asymp", "infin", "check", "zwj", "zwnj", "shy",
+];
+
+/// If `s` opens with a numeric character reference or a named entity of
+/// [`ENTITIES`], returns its byte length.
+fn entity(s: &str) -> Option<usize> {
+    let body = &s[1..];
+    let end = body.find(';')?;
+    let name = &body[..end];
+    let ok = if let Some(hex) = name
+        .strip_prefix(['#'])
+        .and_then(|n| n.strip_prefix(['x', 'X']))
+    {
+        (1..=6).contains(&hex.len()) && hex.chars().all(|c| c.is_ascii_hexdigit())
+    } else if let Some(dec) = name.strip_prefix('#') {
+        (1..=7).contains(&dec.len()) && dec.chars().all(|c| c.is_ascii_digit())
+    } else {
+        ENTITIES.contains(&name)
+    };
+    ok.then_some(1 + end + 1)
+}
+
 /// Byte length of the code span that opens `s` with `run` backticks, if a
 /// closing run of the same length follows.
 fn code_span_end(s: &str, run: usize) -> Option<usize> {
@@ -409,6 +631,57 @@ mod tests {
         assert_eq!(visible_len("a<br>b<BR/>c<br />d"), 7);
         assert_eq!(visible_len("`<br>`"), 6);
         assert_eq!(visible_len("a<b>"), 4);
+    }
+
+    #[test]
+    fn text_len_drops_emphasis_and_strikethrough_delimiters() {
+        assert_eq!(text_len("**bold** and _em_"), 11);
+        assert_eq!(text_len("***x*** __y__ ~~z~~ ~w~"), 7);
+        assert_eq!(text_len("[**spec**](https://e.org)"), 4);
+        assert_eq!(text_len("**a *b* c**"), 5);
+    }
+
+    #[test]
+    fn text_len_keeps_delimiters_that_are_not_markup() {
+        assert_eq!(text_len("2 * 3 * 4"), 9);
+        assert_eq!(text_len("snake_case_name"), 15);
+        assert_eq!(text_len("**unclosed"), 10);
+        assert_eq!(text_len("**a*"), 4);
+        assert_eq!(text_len(r"\*\*a\*\*"), 5);
+        assert_eq!(text_len("~~~~x~~~~"), 9);
+    }
+
+    #[test]
+    fn text_len_drops_html_tags_and_counts_entities_as_one() {
+        assert_eq!(text_len("<b>x</b><br>y"), 3);
+        assert_eq!(text_len(r#"<span class="k">key</span>"#), 3);
+        assert_eq!(text_len("a<!-- note -->b"), 2);
+        assert_eq!(text_len("a &amp; b &#8212; c &#x2014;"), 11);
+        assert_eq!(text_len("&foo; a < b > c"), 15);
+        assert_eq!(text_len("<https://e.org>"), 15);
+    }
+
+    #[test]
+    fn text_len_drops_code_span_backticks_and_padding() {
+        assert_eq!(text_len("`code`"), 4);
+        assert_eq!(text_len("`` a`b ``"), 3);
+        assert_eq!(text_len("` `"), 1);
+        assert_eq!(text_len("`**x**`"), 5);
+        assert_eq!(text_len("`open"), 5);
+    }
+
+    #[test]
+    fn text_len_is_never_more_than_visible_len() {
+        for cell in [
+            "plain",
+            "[spec](https://e.org) **b**",
+            "a<br>b",
+            "`[a](b)`",
+            "\\[a](b)",
+            "2 * 3",
+        ] {
+            assert!(text_len(cell) <= visible_len(cell), "{cell}");
+        }
     }
 
     #[test]

@@ -72,24 +72,55 @@ pub fn size_reasons(grid: &Grid, limits: &Limits) -> Vec<String> {
     reasons
 }
 
-/// True if one header cell has the word `date` and a different header cell
-/// has the word `author`, `description` or `modification` (any case).
-fn is_revision_history(grid: &Grid) -> bool {
+/// True if `cell` has one of `keys` as a whole word (any case).
+fn has_word(cell: &str, keys: &[&str]) -> bool {
+    cell.to_lowercase()
+        .split(|c: char| !c.is_alphanumeric())
+        .any(|w| keys.contains(&w))
+}
+
+/// True if one header cell has a word of `first` and a different header cell
+/// has a word of `second`.
+fn header_pairs(grid: &Grid, first: &[&str], second: &[&str]) -> bool {
     let Some(header) = grid.rows.first() else {
         return false;
     };
-    let has = |cell: &str, keys: &[&str]| {
-        cell.to_lowercase()
-            .split(|c: char| !c.is_alphanumeric())
-            .any(|w| keys.contains(&w))
-    };
     header.iter().enumerate().any(|(i, a)| {
-        has(a, &["date"])
+        has_word(a, first)
             && header
                 .iter()
                 .enumerate()
-                .any(|(j, b)| j != i && has(b, &["author", "description", "modification"]))
+                .any(|(j, b)| j != i && has_word(b, second))
     })
+}
+
+/// True if one header cell has the word `date` and a different header cell
+/// has the word `author`, `description` or `modification` (any case): the
+/// T0 revision-history rule.
+fn is_revision_history(grid: &Grid) -> bool {
+    header_pairs(grid, &["date"], &["author", "description", "modification"])
+}
+
+/// True if the header looks like a revision history without matching the T0
+/// rule (AD-0007): one header cell has the word `date`, `dates`, `rev`,
+/// `revision` or `revisions`, and a different cell has the word `author`,
+/// `authors`, `description`, `descriptions`, `modification`, `modifications`
+/// or `changes`, and [`is_revision_history`] is false.
+pub fn is_near_revision_history(grid: &Grid) -> bool {
+    !is_revision_history(grid)
+        && header_pairs(
+            grid,
+            &["date", "dates", "rev", "revision", "revisions"],
+            &[
+                "author",
+                "authors",
+                "description",
+                "descriptions",
+                "modification",
+                "modifications",
+                "changes",
+            ],
+        )
 }
 
 fn content_hash(grid: &Grid) -> [u8; 32] {
@@ -257,6 +288,30 @@ mod tests {
             let mut g = grid(&[header]);
             g.rows.push(vec!["1".into(); header.len()]);
             assert_eq!(classify(&[g], &LIMITS)[0].rule, want, "{header:?}");
+        }
+    }
+
+    #[test]
+    fn near_revision_history_misses_t0_by_a_word_form_or_a_revision_column() {
+        for (header, want) in [
+            (&["Date", "Changes"][..], true),
+            (&["Dates", "Authors"][..], true),
+            (&["Rev", "Description"][..], true),
+            (&["Revision", "Modifications"][..], true),
+            (&["Date", "Author"][..], false),
+            (&["Date", "Change"][..], false),
+            (&["Date", "Comments"][..], false),
+            (&["Version", "Description"][..], false),
+            (&["Date of changes"][..], false),
+            (&["Date", "Value"][..], false),
+        ] {
+            let mut g = grid(&[header]);
+            g.rows.push(vec!["1".into(); header.len()]);
+            assert_eq!(is_near_revision_history(&g), want, "{header:?}");
+            // A near-match does not change the rule that classify gives.
+            if want {
+                assert_eq!(classify(&[g], &LIMITS)[0].rule, Rule::T1, "{header:?}");
+            }
         }
     }
 
