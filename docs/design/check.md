@@ -103,7 +103,5 @@ is not an error.
 
 ## Not built
 
-- A header that fully matches the T0 revision-history rule is still checked
-  against the limits and can FAIL (open question in AD-0007).
 - A table inside a list item, indented 4 or more spaces, is treated as indented
   code and is not checked.

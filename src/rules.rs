@@ -97,7 +97,7 @@ fn header_pairs(grid: &Grid, first: &[&str], second: &[&str]) -> bool {
 /// True if one header cell has the word `date` and a different header cell
 /// has the word `author`, `description` or `modification` (any case): the
 /// T0 revision-history rule.
-fn is_revision_history(grid: &Grid) -> bool {
+pub fn is_revision_history(grid: &Grid) -> bool {
     header_pairs(grid, &["date"], &["author", "description", "modification"])
 }
 

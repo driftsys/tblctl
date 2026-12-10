@@ -28,8 +28,10 @@ struct Report {
     reasons: Vec<String>,
 }
 
-/// Evaluates one table. A table within the limits passes. A table over a
-/// limit is REVIEW when a soft reason of AD-0007 applies, and FAIL otherwise:
+/// Evaluates one table. A table within the limits passes, and so does a
+/// revision history that matches the T0 rule, which `classify` skips
+/// (reason `revision history (T0)`). A table over a limit is REVIEW when a
+/// soft reason of AD-0007 applies, and FAIL otherwise:
 ///
 /// - its header looks like a revision history without matching the T0 rule
 ///   (`rules::is_near_revision_history`), whatever limit it is over;
@@ -50,6 +52,9 @@ fn evaluate(file: &str, table: Table, limits: &Limits) -> Report {
     let rows = grid.data_rows();
     let columns = grid.columns();
     let status = if reasons.is_empty() {
+        Status::Pass
+    } else if rules::is_revision_history(&grid) {
+        reasons = vec!["revision history (T0)".to_string()];
         Status::Pass
     } else {
         let mut soft = Vec::new();
@@ -89,9 +94,9 @@ fn render(r: &Report) -> String {
     };
     let mut detail = format!("{}×{}", r.rows, r.columns);
     match r.status {
-        Status::Pass => {}
+        Status::Pass if r.reasons.is_empty() => {}
+        Status::Pass | Status::Review => detail = format!("{detail} {}", r.reasons.join(", ")),
         Status::Fail => detail = format!("{detail} {}; suggest CSV", r.reasons.join(", ")),
-        Status::Review => detail = format!("{detail} {}", r.reasons.join(", ")),
     }
     format!("{state}[T1] {}:{}  {detail}", r.file, r.line)
 }
