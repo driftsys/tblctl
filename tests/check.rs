@@ -98,7 +98,7 @@ fn tables_in_fenced_code_are_ignored() {
         .arg(&md)
         .assert()
         .code(0)
-        .stdout("0 tables: 0 passed, 0 failed\n");
+        .stdout("0 tables: 0 passed, 0 failed, 0 review\n");
 }
 
 #[test]
@@ -111,7 +111,7 @@ fn many_files_are_checked_in_order() {
     let stdout = String::from_utf8(out.stdout).unwrap();
     let lines: Vec<&str> = stdout.lines().collect();
     assert_eq!(lines.len(), 3);
-    assert_eq!(lines[2], "2 tables: 1 passed, 1 failed");
+    assert_eq!(lines[2], "2 tables: 1 passed, 1 failed, 0 review");
     assert!(lines[0].starts_with("PASS") && lines[0].contains("a.md:1"));
     assert!(lines[1].starts_with("FAIL") && lines[1].contains("b.md:1"));
 }
@@ -140,7 +140,7 @@ fn summary_is_printed_when_one_file_is_read_and_one_is_missing() {
         .arg(&a)
         .assert()
         .code(2)
-        .stdout(contains("1 table: 1 passed, 0 failed\n"));
+        .stdout(contains("1 table: 1 passed, 0 failed, 0 review\n"));
 }
 
 #[test]
@@ -169,8 +169,42 @@ fn json_results_hold_one_object_per_table() {
     assert_eq!(arr[1]["reasons"][0], "rows 31 > 30");
 }
 
+/// A one-cell table whose cell is `body` in bold: 4 characters of markup.
+fn bold_cell(body: &str) -> String {
+    format!("| h |\n|---|\n| **{body}** |\n")
+}
+
 #[test]
-fn strict_is_accepted() {
+fn cell_over_the_limit_only_by_markup_is_review_with_exit_0() {
+    let dir = tempfile::tempdir().unwrap();
+    let md = write(&dir, "a.md", &bold_cell(&"x".repeat(118)));
+    tblctl()
+        .arg("check")
+        .arg(&md)
+        .assert()
+        .code(0)
+        .stdout(contains(
+            "REVIEW  [T1] ".to_string()
+                + &md.display().to_string()
+                + ":1  1×1 cell 122 > 120, text 118 <= 120 without markup\n",
+        ))
+        .stdout(contains("1 table: 0 passed, 0 failed, 1 review\n"));
+}
+
+#[test]
+fn strict_turns_review_into_exit_1() {
+    let dir = tempfile::tempdir().unwrap();
+    let md = write(&dir, "a.md", &bold_cell(&"x".repeat(118)));
+    tblctl()
+        .args(["check", "--strict"])
+        .arg(&md)
+        .assert()
+        .code(1)
+        .stdout(contains("REVIEW  [T1] "));
+}
+
+#[test]
+fn strict_keeps_exit_0_without_review() {
     let dir = tempfile::tempdir().unwrap();
     let md = write(&dir, "a.md", &table(1, 1, "x"));
     tblctl()
@@ -178,6 +212,138 @@ fn strict_is_accepted() {
         .arg(&md)
         .assert()
         .code(0);
+}
+
+#[test]
+fn html_tags_and_entities_are_markup() {
+    let dir = tempfile::tempdir().unwrap();
+    let cell = format!("<b>{}</b> &amp; <sup>1</sup>", "x".repeat(110));
+    let md = write(&dir, "a.md", &format!("| h |\n|---|\n| {cell} |\n"));
+    tblctl()
+        .arg("check")
+        .arg(&md)
+        .assert()
+        .code(0)
+        .stdout(contains("cell 136 > 120, text 114 <= 120 without markup"));
+}
+
+#[test]
+fn a_cell_over_the_limit_on_its_text_stays_fail() {
+    let dir = tempfile::tempdir().unwrap();
+    let md = write(&dir, "a.md", &bold_cell(&"x".repeat(121)));
+    tblctl()
+        .args(["check"])
+        .arg(&md)
+        .assert()
+        .code(1)
+        .stdout(contains("FAIL    [T1] "))
+        .stdout(contains("1×1 cell 125 > 120; suggest CSV"));
+}
+
+#[test]
+fn markup_does_not_soften_a_row_or_column_breach() {
+    let dir = tempfile::tempdir().unwrap();
+    let cell = format!("**{}**", "x".repeat(118));
+    let md = write(&dir, "a.md", &table(31, 1, &cell));
+    tblctl()
+        .arg("check")
+        .arg(&md)
+        .assert()
+        .code(1)
+        .stdout(contains("FAIL    [T1] "))
+        .stdout(contains("rows 31 > 30, cell 122 > 120; suggest CSV"));
+}
+
+/// A table with `header` and 31 data rows.
+fn long_table(header: &[&str]) -> String {
+    let mut s = format!("| {} |\n", header.join(" | "));
+    writeln!(s, "|{}", "---|".repeat(header.len())).unwrap();
+    for i in 0..31 {
+        writeln!(s, "| {} |", vec![i.to_string(); header.len()].join(" | ")).unwrap();
+    }
+    s
+}
+
+#[test]
+fn near_revision_history_over_a_limit_is_review() {
+    let dir = tempfile::tempdir().unwrap();
+    for header in [&["Date", "Changes"][..], &["Rev", "Description"][..]] {
+        let md = write(&dir, "a.md", &long_table(header));
+        tblctl()
+            .arg("check")
+            .arg(&md)
+            .assert()
+            .code(0)
+            .stdout(contains(
+                "REVIEW  [T1] ".to_string()
+                    + &md.display().to_string()
+                    + ":1  31×2 rows 31 > 30, looks like a revision history\n",
+            ));
+    }
+}
+
+#[test]
+fn full_revision_history_and_other_headers_over_a_limit_stay_fail() {
+    let dir = tempfile::tempdir().unwrap();
+    for header in [
+        &["Date", "Author"][..],
+        &["Date", "Change"][..],
+        &["Version", "Description"][..],
+    ] {
+        let md = write(&dir, "a.md", &long_table(header));
+        tblctl()
+            .arg("check")
+            .arg(&md)
+            .assert()
+            .code(1)
+            .stdout(contains("FAIL    [T1] "))
+            .stdout(contains("31×2 rows 31 > 30; suggest CSV"));
+    }
+}
+
+#[test]
+fn fail_wins_over_review_without_strict() {
+    let dir = tempfile::tempdir().unwrap();
+    let body = format!("{}\n{}", bold_cell(&"x".repeat(118)), table(31, 1, "x"));
+    let md = write(&dir, "a.md", &body);
+    tblctl()
+        .arg("check")
+        .arg(&md)
+        .assert()
+        .code(1)
+        .stdout(contains("2 tables: 0 passed, 1 failed, 1 review\n"));
+}
+
+#[test]
+fn an_error_wins_over_review_with_strict() {
+    let dir = tempfile::tempdir().unwrap();
+    let md = write(&dir, "a.md", &bold_cell(&"x".repeat(118)));
+    for strict in [false, true] {
+        let mut cmd = tblctl();
+        cmd.arg("check");
+        if strict {
+            cmd.arg("--strict");
+        }
+        cmd.arg(dir.path().join("missing.md"))
+            .arg(&md)
+            .assert()
+            .code(2)
+            .stdout(contains("REVIEW  [T1] "));
+    }
+}
+
+#[test]
+fn clicolor_force_colours_review_yellow_with_the_same_padding() {
+    let dir = tempfile::tempdir().unwrap();
+    let md = write(&dir, "a.md", &bold_cell(&"x".repeat(118)));
+    let out = tblctl()
+        .arg("check")
+        .arg(&md)
+        .env("CLICOLOR_FORCE", "1")
+        .output()
+        .unwrap();
+    let text = String::from_utf8(out.stdout).unwrap();
+    assert!(text.contains("\x1b[33mREVIEW\x1b[0m  [T1] "), "{text:?}");
 }
 
 #[test]
@@ -294,7 +460,7 @@ fn summary_uses_singular_for_one_table() {
         .arg(&md)
         .assert()
         .code(0)
-        .stdout(contains("1 table: 1 passed, 0 failed\n"));
+        .stdout(contains("1 table: 1 passed, 0 failed, 0 review\n"));
 }
 
 #[test]
