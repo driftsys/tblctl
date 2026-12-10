@@ -56,10 +56,27 @@ pub fn varies(cells: &[(u32, u32, Colour)]) -> bool {
 /// Rectangle of zero-based cells: (first row, first col, last row, last col).
 type Area = (u32, u32, u32, u32);
 
+/// Font colours that mark a link rather than meaning: the theme's hyperlink
+/// and followed-hyperlink colours (`hlink`, `folHlink`).
+const THEME_LINK_FONTS: [&str; 2] = ["theme=10", "theme=11"];
+
+/// Colour facts of `xl/styles.xml`.
+#[derive(Clone, Default)]
+struct Styles {
+    /// Colour of each cell style index (`cellXfs` order).
+    colours: Vec<Colour>,
+    /// Whether each cell style index is based on the built-in Hyperlink or
+    /// Followed Hyperlink cell style (`builtinId` 8 or 9).
+    links: Vec<bool>,
+    /// Font colours of a link: the theme link colours and the font colour of
+    /// the built-in Hyperlink and Followed Hyperlink cell styles.
+    link_fonts: Vec<String>,
+}
+
 /// Colour facts of one sheet: enough to resolve the colour of any cell.
 pub struct SheetColour {
-    /// Colour of each cell style index (`cellXfs` order).
-    styles: Vec<Colour>,
+    /// Colour and link facts of the cell styles.
+    styles: Styles,
     /// Style index of each cell present in the sheet XML.
     cells: HashMap<(u32, u32), usize>,
     /// Style index of each row with `customFormat`.
@@ -68,19 +85,30 @@ pub struct SheetColour {
     cols: Vec<(u32, u32, usize)>,
     /// Ranges covered by conditional formatting.
     conditional: Vec<Area>,
+    /// Ranges of the sheet's `<hyperlink>` elements.
+    hyperlinks: Vec<Area>,
 }
 
 impl SheetColour {
     fn colour_of(&self, style: usize) -> Colour {
-        self.styles.get(style).cloned().unwrap_or((None, None))
+        self.styles
+            .colours
+            .get(style)
+            .cloned()
+            .unwrap_or((None, None))
     }
 
-    /// Colour of one cell. A `<c>` element without `s` uses style 0. A cell
-    /// with no `<c>` element uses its row style (with `customFormat`), else
-    /// its column style, else style 0.
+    /// Colour of one cell.
+    #[cfg(test)]
     fn cell_colour(&self, row: u32, col: u32) -> Colour {
-        let style = self
-            .cells
+        self.colour_of(self.cell_style(row, col))
+    }
+
+    /// Style index of one cell. A `<c>` element without `s` uses style 0. A
+    /// cell with no `<c>` element uses its row style (with `customFormat`),
+    /// else its column style, else style 0.
+    fn cell_style(&self, row: u32, col: u32) -> usize {
+        self.cells
             .get(&(row, col))
             .or_else(|| self.rows.get(&row))
             .copied()
@@ -90,15 +118,38 @@ impl SheetColour {
                     .find(|(a, b, _)| (*a..=*b).contains(&col))
                     .map(|(_, _, s)| *s)
             })
-            .unwrap_or(0);
-        self.colour_of(style)
+            .unwrap_or(0)
+    }
+
+    /// Colour of one data cell as the rule compares it. A link cell (inside
+    /// a `<hyperlink>` range, or with a style based on the built-in
+    /// Hyperlink cell style) whose font colour is a link colour takes the
+    /// font colour of style 0; its fill is kept. A link cell with any other
+    /// font colour keeps it.
+    fn data_colour(&self, row: u32, col: u32) -> Colour {
+        let style = self.cell_style(row, col);
+        let (fill, font) = self.colour_of(style);
+        let link = self.styles.links.get(style).copied().unwrap_or(false)
+            || self
+                .hyperlinks
+                .iter()
+                .any(|&(r0, c0, r1, c1)| (r0..=r1).contains(&row) && (c0..=c1).contains(&col));
+        let link_font = font
+            .as_deref()
+            .is_some_and(|f| self.styles.link_fonts.iter().any(|l| l == f));
+        if link && link_font {
+            (fill, self.colour_of(0).1)
+        } else {
+            (fill, font)
+        }
     }
 
     /// Returns `true` when the data cells carry meaningful colour. `start`
     /// and `end` are the zero-based (row, col) corners of the used range;
     /// row `start.0` is the header. Colour is meaningful when a
     /// conditional-format range overlaps a data cell or `varies` is true.
-    /// Cells with the colour of style 0 are treated as uncoloured.
+    /// Cells with the colour of style 0 are treated as uncoloured, and so is
+    /// the link font colour of a link cell (see `data_colour`).
     pub fn meaningful(&self, start: (u32, u32), end: (u32, u32)) -> bool {
         let first_row = start.0.saturating_add(1);
         if first_row > end.0 {
@@ -117,7 +168,7 @@ impl SheetColour {
         let mut cells = Vec::new();
         for row in first_row..=end.0 {
             for col in start.1..=end.1 {
-                let colour = self.cell_colour(row, col);
+                let colour = self.data_colour(row, col);
                 let colour = if colour == plain {
                     (None, None)
                 } else {
@@ -180,16 +231,22 @@ enum Section {
     None,
     Fonts,
     Fills,
+    CellStyleXfs,
     CellXfs,
 }
 
-/// Reads `xl/styles.xml` into one `Colour` per `cellXfs` entry.
-fn styles(xml: &str) -> Result<Vec<Colour>> {
+/// Reads `xl/styles.xml` into one `Colour` per `cellXfs` entry, with the
+/// link facts of each entry.
+fn styles(xml: &str) -> Result<Styles> {
     let mut reader = Reader::from_str(xml);
     let mut section = Section::None;
     let mut fonts: Vec<Option<String>> = Vec::new();
     let mut fills: Vec<Option<String>> = Vec::new();
-    let mut xfs: Vec<(usize, usize)> = Vec::new();
+    let mut xfs: Vec<(usize, usize, Option<usize>)> = Vec::new();
+    // Font of each `cellStyleXfs` entry, and the entries that the built-in
+    // Hyperlink and Followed Hyperlink cell styles name.
+    let mut style_fonts: Vec<usize> = Vec::new();
+    let mut link_style_xfs: Vec<usize> = Vec::new();
     let mut filled = false;
     loop {
         let event = reader.read_event()?;
@@ -198,6 +255,7 @@ fn styles(xml: &str) -> Result<Vec<Colour>> {
             Event::Start(e) | Event::Empty(e) => match e.local_name().as_ref() {
                 "fonts" => section = Section::Fonts,
                 "fills" => section = Section::Fills,
+                "cellStyleXfs" => section = Section::CellStyleXfs,
                 "cellXfs" => section = Section::CellXfs,
                 "font" if section == Section::Fonts => fonts.push(None),
                 "fill" if section == Section::Fills => {
@@ -224,27 +282,58 @@ fn styles(xml: &str) -> Result<Vec<Colour>> {
                         *last = Some(colour_text(&e));
                     }
                 }
+                "xf" if section == Section::CellStyleXfs => {
+                    style_fonts.push(attr(&e, "fontId").and_then(|v| v.parse().ok()).unwrap_or(0));
+                }
                 "xf" if section == Section::CellXfs => {
-                    let id = |k: &str| attr(&e, k).and_then(|v| v.parse().ok()).unwrap_or(0);
-                    xfs.push((id("fillId"), id("fontId")));
+                    let id = |k: &str| attr(&e, k).and_then(|v| v.parse().ok());
+                    xfs.push((
+                        id("fillId").unwrap_or(0),
+                        id("fontId").unwrap_or(0),
+                        id("xfId"),
+                    ));
+                }
+                "cellStyle" if matches!(attr(&e, "builtinId").as_deref(), Some("8" | "9")) => {
+                    if let Some(xf) = attr(&e, "xfId").and_then(|v| v.parse().ok()) {
+                        link_style_xfs.push(xf);
+                    }
                 }
                 _ => {}
             },
-            Event::End(e) if matches!(e.local_name().as_ref(), "fonts" | "fills" | "cellXfs") => {
+            Event::End(e)
+                if matches!(
+                    e.local_name().as_ref(),
+                    "fonts" | "fills" | "cellStyleXfs" | "cellXfs"
+                ) =>
+            {
                 section = Section::None;
             }
             _ => {}
         }
     }
-    Ok(xfs
-        .into_iter()
-        .map(|(fill, font)| {
-            (
-                fills.get(fill).cloned().flatten(),
-                fonts.get(font).cloned().flatten(),
-            )
-        })
-        .collect())
+    let mut link_fonts: Vec<String> = THEME_LINK_FONTS.map(String::from).to_vec();
+    link_fonts.extend(
+        link_style_xfs
+            .iter()
+            .filter_map(|&xf| style_fonts.get(xf))
+            .filter_map(|&font| fonts.get(font).cloned().flatten()),
+    );
+    Ok(Styles {
+        links: xfs
+            .iter()
+            .map(|(_, _, xf)| xf.is_some_and(|xf| link_style_xfs.contains(&xf)))
+            .collect(),
+        colours: xfs
+            .into_iter()
+            .map(|(fill, font, _)| {
+                (
+                    fills.get(fill).cloned().flatten(),
+                    fonts.get(font).cloned().flatten(),
+                )
+            })
+            .collect(),
+        link_fonts,
+    })
 }
 
 /// Parses `A1` into zero-based (row, col). A column-only reference (`A`)
@@ -286,14 +375,15 @@ fn parse_sqref(sqref: &str) -> Vec<Area> {
         .collect()
 }
 
-fn sheet_colour(xml: &str, styles: &[Colour]) -> Result<SheetColour> {
+fn sheet_colour(xml: &str, styles: &Styles) -> Result<SheetColour> {
     let mut reader = Reader::from_str(xml);
     let mut out = SheetColour {
-        styles: styles.to_vec(),
+        styles: styles.clone(),
         cells: HashMap::new(),
         rows: HashMap::new(),
         cols: Vec::new(),
         conditional: Vec::new(),
+        hyperlinks: Vec::new(),
     };
     // Position of the next row or cell without `r`, numbered as `calamine`
     // numbers it, so that colour and text land on the same cell.
@@ -344,6 +434,12 @@ fn sheet_colour(xml: &str, styles: &[Colour]) -> Result<SheetColour> {
                             out.conditional.extend(parse_sqref(&sqref));
                         }
                     }
+                    // A `ref` may be a range.
+                    "hyperlink" => {
+                        if let Some(r) = attr(&e, "ref") {
+                            out.hyperlinks.extend(parse_sqref(&r));
+                        }
+                    }
                     // The Excel 2010 form (`x14` in `extLst`) holds the range
                     // in a child element instead of an attribute.
                     "sqref" if conditional && !empty => {
@@ -391,7 +487,7 @@ fn try_xlsx_meaningful(path: &Path) -> Result<HashMap<String, SheetColour>> {
     let mut zip = zip::ZipArchive::new(std::fs::File::open(path)?)?;
     let styles = match zip_text(&mut zip, "xl/styles.xml")? {
         Some(xml) => self::styles(&xml).context("xl/styles.xml")?,
-        None => Vec::new(),
+        None => Styles::default(),
     };
     let workbook = zip_text(&mut zip, "xl/workbook.xml")?.context("no xl/workbook.xml")?;
     let rels = zip_text(&mut zip, "xl/_rels/workbook.xml.rels")?
@@ -1076,6 +1172,79 @@ mod tests {
             ("xl/worksheets/sheet1.xml", sheet_xml),
         ]);
         xlsx_meaningful(f.path()).remove("S").unwrap()
+    }
+
+    /// Styles: 0 plain (theme 1 font); 1 theme link font; 2 theme link font
+    /// on a red fill; 3 red font; 4 based on the Hyperlink cell style, with
+    /// its RGB font; 5 that RGB font without the Hyperlink cell style.
+    const LINK_STYLES: &str = r#"<styleSheet>
+      <fonts>
+        <font><color theme="1"/></font>
+        <font><u/><color theme="10"/></font>
+        <font><color rgb="FFFF0000"/></font>
+        <font><u/><color rgb="FF0563C1"/></font>
+      </fonts>
+      <fills><fill/><fill><patternFill patternType="solid"><fgColor rgb="FFFF0000"/></patternFill></fill></fills>
+      <cellStyleXfs><xf fontId="0" fillId="0"/><xf fontId="3" fillId="0"/></cellStyleXfs>
+      <cellXfs>
+        <xf fontId="0" fillId="0" xfId="0"/>
+        <xf fontId="1" fillId="0" xfId="0"/>
+        <xf fontId="1" fillId="1" xfId="0"/>
+        <xf fontId="2" fillId="0" xfId="0"/>
+        <xf fontId="3" fillId="0" xfId="1"/>
+        <xf fontId="3" fillId="0" xfId="0"/>
+      </cellXfs>
+      <cellStyles><cellStyle name="Normal" xfId="0" builtinId="0"/>
+        <cellStyle name="Hyperlink" xfId="1" builtinId="8"/></cellStyles>
+    </styleSheet>"#;
+
+    /// Whether the 5-row table is meaningful with `styled` cells and the
+    /// given `<hyperlink>` refs.
+    fn with_links(styled: &[(&str, u32)], refs: &[&str]) -> bool {
+        let links: String = refs
+            .iter()
+            .map(|r| format!(r#"<hyperlink ref="{r}" r:id="rId1"/>"#))
+            .collect();
+        let body = plain_rows(styled) + &format!("<hyperlinks>{links}</hyperlinks>");
+        read_with_styles(LINK_STYLES, &sheet(&body)).meaningful(START, END)
+    }
+
+    #[test]
+    fn the_link_font_of_a_hyperlink_cell_is_uncoloured() {
+        assert!(!with_links(&[("B3", 1)], &["B3"]));
+        // A `ref` may be a range.
+        assert!(!with_links(&[("B3", 1), ("C3", 1), ("B4", 1)], &["B3:C4"]));
+        // The font of the Hyperlink cell style is a link font too.
+        assert!(!with_links(&[("B3", 5)], &["B3"]));
+    }
+
+    #[test]
+    fn the_link_font_outside_a_link_still_counts() {
+        assert!(with_links(&[("B3", 1)], &[]));
+        assert!(with_links(&[("B3", 1)], &["C3", "B4"]));
+        assert!(with_links(&[("B3", 5)], &[]));
+    }
+
+    #[test]
+    fn a_cell_based_on_the_hyperlink_style_is_a_link() {
+        // A `HYPERLINK()` formula cell has no `<hyperlink>` element.
+        assert!(!with_links(&[("B3", 4)], &[]));
+    }
+
+    #[test]
+    fn a_link_cell_keeps_its_fill_and_any_other_font_colour() {
+        assert!(with_links(&[("B3", 2)], &["B3"]));
+        assert!(with_links(&[("B3", 3)], &["B3"]));
+    }
+
+    #[test]
+    fn a_followed_hyperlink_style_is_a_link_style() {
+        let styles = LINK_STYLES.replace(r#"builtinId="8""#, r#"builtinId="9""#);
+        let body = plain_rows(&[("B3", 4)]);
+        assert!(!read_with_styles(&styles, &sheet(&body)).meaningful(START, END));
+        // Any other built-in style is not.
+        let styles = LINK_STYLES.replace(r#"builtinId="8""#, r#"builtinId="3""#);
+        assert!(read_with_styles(&styles, &sheet(&body)).meaningful(START, END));
     }
 
     #[test]

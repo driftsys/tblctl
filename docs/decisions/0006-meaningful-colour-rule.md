@@ -35,6 +35,15 @@ ignored.
   column style, else style 0. A cell whose colour equals the colour of style 0
   counts as uncoloured, because writers give the default font an explicit theme
   colour.
+- A link cell takes the font colour of style 0 when its font colour is a link
+  colour; its fill is kept. A link cell is a cell inside the `ref` range of a
+  `<hyperlink>` element of the sheet, or a cell whose style is based on the
+  built-in Hyperlink or Followed Hyperlink cell style (`builtinId` 8 or 9),
+  which covers `HYPERLINK()` formula cells. A link colour is the theme hyperlink
+  colour (`theme` 10 or 11 without `tint`) or the font colour of those built-in
+  cell styles. Writers give a link this blue font, so it carries no meaning. A
+  link cell with a fill or another font colour (for example red) still counts,
+  and so does a blue font on a cell that is not a link.
 - 1 data row: any coloured data cell is meaningful.
 - 2 or 3 data rows: different colours within one column are meaningful.
 - 4 or more data rows: colour is decorative if and only if it depends only on
@@ -51,11 +60,12 @@ ignored.
   compare as different, which can give a false T3.
 - Known limits, accepted: `gradientFill` and number-format colour (`[Red]`) are
   not detected; colour set on part of a cell's text (rich text) is not detected,
-  only the cell style's font colour is; a hyperlink cell style (blue font) can
-  give a false T3. When a colour part cannot be read, the file is still
-  classified, with no colour detected for the affected sheet (or for the whole
-  file when the workbook, relationships or styles part is unreadable), so such a
-  table can be T1 or T2.
+  only the cell style's font colour is; a link cell whose blue font is written
+  as a colour other than a link colour (for example an `rgb` blue set directly
+  instead of the Hyperlink cell style) can give a false T3. When a colour part
+  cannot be read, the file is still classified, with no colour detected for the
+  affected sheet (or for the whole file when the workbook, relationships or
+  styles part is unreadable), so such a table can be T1 or T2.
 - Open in [issue #13](https://github.com/driftsys/tblctl/issues/13), not an
   accepted limit: a sheet target that holds `..` is not normalised, so a visible
   sheet with such a target normally cannot be read and the file is reported as
