@@ -86,13 +86,26 @@ stdout stays empty.
 ```text
 PASS    [T1] docs/spec.md:12  3×4
 FAIL    [T1] docs/spec.md:40  45×6 rows 45 > 30; suggest CSV
-2 tables: 1 passed, 1 failed
+REVIEW  [T1] docs/spec.md:90  4×3 cell 131 > 120, text 96 <= 120 without markup
+3 tables: 1 passed, 1 failed, 1 review
 ```
 
 The summary line is omitted when no input could be read.
 
-`--strict` is accepted; it will turn `REVIEW` results into failures once a check
-can report `REVIEW`.
+`REVIEW` means a human must decide. A table over a limit is `REVIEW` instead of
+`FAIL` only for a soft reason
+([AD-0007](docs/decisions/0007-check-review-conditions.md)):
+
+- its header looks like a revision history without matching the T0 rule, for
+  example `Date | Changes` or `Rev | Description`
+  (`looks like a revision history`);
+- or only its longest cell is over `--max-cell`, and it is within the limit once
+  markup is left out: inline HTML tags, code span backticks, `**bold**`,
+  `_emphasis_` and `~~strikethrough~~` delimiters, and entities such as `&amp;`
+  counted as one character (`text 96 <= 120 without markup`).
+
+`REVIEW` exits 0; `--strict` makes it exit 1. A `FAIL` exits 1 and an unreadable
+input exits 2 in both cases.
 
 `export` writes each table of a Markdown or CSV file to one sheet of an XLSX
 file. The output is byte-identical for the same input.
@@ -116,10 +129,10 @@ meaningful. Colour set on part of a cell's text (rich text) is not detected;
 only the cell style's font colour is. It is not detected in XLS, XLSB, ODS or
 DOCX.
 
-On a terminal, `PASS` is green, `FAIL` red, and the `classify` rule is dim (T0),
-green (T1, T2) or yellow (T3). Set `NO_COLOR` to a non-empty value to turn
-colour off, or `CLICOLOR_FORCE` to turn it on when the output is not a terminal.
-`NO_COLOR` wins when both are set.
+On a terminal, `PASS` is green, `FAIL` red, `REVIEW` yellow, and the `classify`
+rule is dim (T0), green (T1, T2) or yellow (T3). Set `NO_COLOR` to a non-empty
+value to turn colour off, or `CLICOLOR_FORCE` to turn it on when the output is
+not a terminal. `NO_COLOR` wins when both are set.
 
 The T1 limits are 30 data rows, 8 columns and 120 characters per cell. In
 Markdown, a link counts as its text only. `--max-rows`, `--max-cols` and
@@ -165,12 +178,12 @@ tblctl classify --json spec.md missing.xlsx
 }
 ```
 
-| Command    | `results`, one object per                                                                   | `summary`                         |
-| ---------- | ------------------------------------------------------------------------------------------- | --------------------------------- |
-| `classify` | table: `file`, `table`, `rule`, `target`, `rows`, `columns`, `reasons`                      | `tables`, `t0`, `t1`, `t2`, `t3`  |
-| `check`    | table: `file`, `line`, `status`, `rule`, `rows`, `columns`, `reasons`                       | `tables`, `pass`, `fail`          |
-| `import`   | imported table: `file`, `table`, `rule`, `target`, `out` (`null` if not written), `reasons` | `written` (0 or 1)                |
-| `export`   | worksheet: `table`, `sheet`, `rows`, `columns`                                              | `out` (`null` on error), `sheets` |
+| Command    | `results`, one object per                                                                   | `summary`                          |
+| ---------- | ------------------------------------------------------------------------------------------- | ---------------------------------- |
+| `classify` | table: `file`, `table`, `rule`, `target`, `rows`, `columns`, `reasons`                      | `tables`, `t0`, `t1`, `t2`, `t3`   |
+| `check`    | table: `file`, `line`, `status`, `rule`, `rows`, `columns`, `reasons`                       | `tables`, `pass`, `fail`, `review` |
+| `import`   | imported table: `file`, `table`, `rule`, `target`, `out` (`null` if not written), `reasons` | `written` (0 or 1)                 |
+| `export`   | worksheet: `table`, `sheet`, `rows`, `columns`                                              | `out` (`null` on error), `sheets`  |
 
 Each error has `code`, `message`, `file`, a `hint` when there is one, and the
 fields of its code. Codes: `read_failed`, `unsupported_type`, `no_table`,

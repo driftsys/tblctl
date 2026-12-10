@@ -31,9 +31,9 @@ Exit codes follow the repository contract: `0` clean, `1` at least one check
 failed, `2` operational error. As built, exit 2 is returned when any input file
 cannot be read; the remaining files are still checked and reported.
 
-Implementation status: `PASS` and `FAIL` are built. No check produces `REVIEW`
-yet, so `--strict` is accepted and has no effect. The REVIEW part of this
-decision is agreed but not implemented.
+Implementation status: `PASS`, `FAIL` and `REVIEW` are built, and `--strict`
+turns `REVIEW` into exit 1. The conditions that give `REVIEW` are in
+[AD-0007](0007-check-review-conditions.md).
 
 ## Consequences
 
@@ -47,4 +47,4 @@ decision is agreed but not implemented.
   word on a terminal.
 
 Satisfies: [issue #1](https://github.com/driftsys/tblctl/issues/1) Related:
-AD-0003, AD-0004, AD-0005
+AD-0003, AD-0004, AD-0005, AD-0007
