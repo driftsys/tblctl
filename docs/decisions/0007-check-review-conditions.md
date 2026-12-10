@@ -75,9 +75,6 @@ Kept FAIL on purpose:
 - A table over `--max-rows` or `--max-cols`, unless condition 1 holds. Markup
   never adds rows or columns.
 - A cell over `--max-cell` on its text, even if it also holds markup.
-- A header that fully matches the T0 rule (for example `Date | Author`). The
-  maintainer's soft reason names a near-match only; how `check` should treat a
-  full T0 match is left open (see Consequences).
 - Near-matches that are common outside revision histories: `Date | Change`
   (price tables), `Date | Comment(s)`, `Version | Description` (dependency
   lists), and two words in one cell (`Date of changes`).
@@ -104,10 +101,10 @@ Output and exit code:
 
 - A table that fails today can become REVIEW and exit 0. CI that must block it
   runs `check --strict`.
-- A revision history that fully matches T0 and is over a limit still FAILs with
-  `suggest CSV`, while a near-match is REVIEW. Whether `check` should skip a
-  full T0 match, or report it as REVIEW too, is an open question for a later
-  decision.
+- A header that fully matches the T0 rule (for example `Date | Author`) PASSes
+  whatever its size, with the reason `revision history (T0)`, because `classify`
+  skips such a table (decided 2026-12-10 by the maintainer). A near-match is
+  REVIEW.
 - The near-match word lists and the markup measure are heuristics. Widening them
   turns more FAIL into REVIEW and needs a change to this record.
 - `classify` and `import` are unchanged: a near-match is still T1 or T2, and

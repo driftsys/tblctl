@@ -283,13 +283,43 @@ fn near_revision_history_over_a_limit_is_review() {
 }
 
 #[test]
-fn full_revision_history_and_other_headers_over_a_limit_stay_fail() {
+fn full_revision_history_over_a_limit_passes_as_t0() {
     let dir = tempfile::tempdir().unwrap();
-    for header in [
-        &["Date", "Author"][..],
-        &["Date", "Change"][..],
-        &["Version", "Description"][..],
-    ] {
+    for header in [&["Date", "Author"][..], &["Modification", "Date"][..]] {
+        let md = write(&dir, "a.md", &long_table(header));
+        tblctl()
+            .args(["check", "--strict"])
+            .arg(&md)
+            .assert()
+            .code(0)
+            .stdout(contains(
+                "PASS    [T1] ".to_string()
+                    + &md.display().to_string()
+                    + ":1  31×2 revision history (T0)\n",
+            ))
+            .stdout(contains("1 table: 1 passed, 0 failed, 0 review"));
+    }
+}
+
+#[test]
+fn full_revision_history_json_keeps_the_reason() {
+    let dir = tempfile::tempdir().unwrap();
+    let md = write(&dir, "a.md", &long_table(&["Date", "Author"]));
+    let out = tblctl()
+        .args(["check", "--json"])
+        .arg(&md)
+        .output()
+        .unwrap();
+    assert_eq!(out.status.code(), Some(0));
+    let v: serde_json::Value = serde_json::from_slice(&out.stdout).unwrap();
+    assert_eq!(v["results"][0]["status"], "pass");
+    assert_eq!(v["results"][0]["reasons"][0], "revision history (T0)");
+}
+
+#[test]
+fn other_headers_over_a_limit_stay_fail() {
+    let dir = tempfile::tempdir().unwrap();
+    for header in [&["Date", "Change"][..], &["Version", "Description"][..]] {
         let md = write(&dir, "a.md", &long_table(header));
         tblctl()
             .arg("check")

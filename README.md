@@ -92,6 +92,10 @@ REVIEW  [T1] docs/spec.md:90  4×3 cell 131 > 120, text 96 <= 120 without markup
 
 The summary line is omitted when no input could be read.
 
+A table whose header fully matches the T0 revision-history rule (for example
+`Date | Author`) passes whatever its size, with the reason
+`revision history (T0)`, because `classify` skips it.
+
 `REVIEW` means a human must decide. A table over a limit is `REVIEW` instead of
 `FAIL` only for a soft reason
 ([AD-0007](docs/decisions/0007-check-review-conditions.md)):
