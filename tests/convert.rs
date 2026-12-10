@@ -1550,6 +1550,30 @@ fn uniform_and_whole_column_fills_are_decorative() {
 }
 
 #[test]
+fn hyperlink_cells_are_not_colour_unless_filled() {
+    // `write_url` gives the cell the built-in Hyperlink cell style (blue,
+    // underlined font) and a `<hyperlink>` element.
+    let d = tempfile::tempdir().unwrap();
+    for (name, format, want) in [("links", None, "t1"), ("red_link", Some(fill()), "t3")] {
+        let file = d.path().join(format!("{name}.xlsx"));
+        xlsx(&file, &[("S", rows(4))], |wb| {
+            let ws = wb.worksheet_from_index(0).unwrap();
+            ws.write_url(2, 1, "https://example.com/1").unwrap();
+            ws.write_url(3, 1, "https://example.com/2").unwrap();
+            if let Some(format) = &format {
+                ws.write_url_with_format(4, 1, "https://example.com/3", format)
+                    .unwrap();
+            }
+        });
+        let (rule, reasons) = classify_one(&file);
+        assert_eq!(rule, want, "{name}: {reasons:?}");
+        if want == "t3" {
+            assert_eq!(reasons, ["colour"], "{name}");
+        }
+    }
+}
+
+#[test]
 fn a_fill_on_a_one_row_xlsm_table_is_t3() {
     let d = tempfile::tempdir().unwrap();
     for name in ["one.xlsx", "one.xlsm"] {
