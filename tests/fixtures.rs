@@ -117,3 +117,92 @@ fn xlsb_reports_unknown_merges_but_skips_revision_history() {
         4,
     );
 }
+
+#[test]
+fn xlsb_over_the_size_limits_still_reports_unknown_merges() {
+    classify(
+        "t3-wide-unknown-merges.xlsb",
+        "t3",
+        "link",
+        &["merged cells unknown (XLSB)", "columns 9 > 8"],
+        1,
+        9,
+    );
+}
+
+#[test]
+fn xls_header_only_merge_is_not_a_data_merge() {
+    classify("t1-header-merged.xls", "t1", "markdown", &[], 1, 2);
+}
+
+/// Rows of `sheet` after `import --as csv`.
+fn import(name: &str, sheet: &str) -> Vec<String> {
+    let dir = tempfile::tempdir().unwrap();
+    let out = dir.path().join("out.csv");
+    Command::cargo_bin("tblctl")
+        .unwrap()
+        .arg("import")
+        .arg(
+            Path::new(env!("CARGO_MANIFEST_DIR"))
+                .join("tests/fixtures")
+                .join(name),
+        )
+        .args(["--sheet", sheet, "--as", "csv", "--out"])
+        .arg(&out)
+        .assert()
+        .success();
+    let text = std::fs::read_to_string(out).unwrap();
+    text.lines().map(str::to_string).collect()
+}
+
+#[test]
+fn office_authored_dates_and_numbers_are_read() {
+    // The later rows hold times and durations, which are not checked here.
+    for (file, second_row) in [
+        ("calamine/date.xls", "2021-01-02,16"),
+        ("calamine/date.xlsb", "2021-01-02,16"),
+        ("calamine/date.ods", "2021-01-01 10:10:10,16"),
+    ] {
+        assert_eq!(
+            import(file, "Sheet1")[..2],
+            ["2021-01-01,15", second_row],
+            "{file}"
+        );
+    }
+}
+
+#[test]
+fn office_authored_xls_merges_cover_the_right_cells() {
+    // Merges span rows, columns and both. Each cell holds its own address, so
+    // a repeated address shows the exact merged range.
+    assert_eq!(
+        import("calamine/merged_range.xls", "Sheet1"),
+        [
+            "A1,B1,C1,C1,E1,F1,G1,H1",
+            "A1,B1,C1,C1,E1,F1,G1,H1",
+            "A3,B3,C3,C3,E3,F3,G3,H3",
+            "A4,B4,C4,C4,E4,F4,G4,H4",
+        ]
+    );
+    assert_eq!(
+        import("calamine/merged_range.xls", "Sheet2"),
+        [
+            "A1,B1,C1,C1,E1,F1",
+            "A1,B1,C1,C1,E1,F1",
+            "A1,B3,C3,C3,E3,F1",
+            "A1,B4,C3,C3,E4,F1",
+        ]
+    );
+}
+
+#[test]
+fn generated_xls_and_xlsb_cell_values_are_read() {
+    assert_eq!(
+        import("t3-merged.xls", "Data"),
+        ["Item,Value", "Shared,Shared", "Limit,10"]
+    );
+    assert_eq!(
+        import("t3-unknown-merges.xlsb", "Data"),
+        ["Item,Value", "Limit,10"]
+    );
+}
