@@ -3,10 +3,11 @@
 The files directly in this folder are generated test inputs, not files authored
 in Excel, LibreOffice or Word. No office application is needed to regenerate
 them. The files in `calamine/` were saved by office applications (see below).
-`tests/fixtures.rs` runs `tblctl classify --json` on each committed file and
-checks the exact rule, reasons, target, dimensions and summary. For some files
-it also runs `tblctl import --as csv` and checks the cell values. Normal Rust
-test runs do not use Python or regenerate files.
+`tests/fixtures.rs` runs `tblctl classify --json` on each committed file. It
+checks the exact rule, reasons and dimensions, and for the generated files also
+the target and the summary. For some files it also runs `tblctl import --as csv`
+and checks the cell values. Normal Rust test runs do not use Python or
+regenerate files.
 
 ## Coverage
 
