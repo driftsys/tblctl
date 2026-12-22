@@ -1,8 +1,8 @@
 # Classification fixtures
 
-The files in this folder are generated test inputs, not files authored in Excel,
-LibreOffice or Word. No office application is needed to regenerate them. The
-files in `calamine/` were saved by office applications (see below).
+The files directly in this folder are generated test inputs, not files authored
+in Excel, LibreOffice or Word. No office application is needed to regenerate
+them. The files in `calamine/` were saved by office applications (see below).
 `tests/fixtures.rs` runs `tblctl classify --json` on each committed file and
 checks the exact rule, reasons, target, dimensions and summary. For some files
 it also runs `tblctl import --as csv` and checks the cell values. Normal Rust
@@ -19,6 +19,7 @@ Each generated file contains one visible sheet named `Data` or one DOCX table.
 | `t2-wide`                | XLS, XLSX, ODS, DOCX       | Nine columns and one data row                                    | T2   | `columns 9 > 8`                                |
 | `t3-merged`              | XLS, XLSX, ODS, DOCX       | A horizontal merge across the first data row                     | T3   | `merged data cells`                            |
 | `t1-header-merged`       | XLS                        | A horizontal merge in the header only                            | T1   | Empty array                                    |
+| `t3-header-data-merged`  | XLS                        | A vertical merge from the header into the data                   | T3   | `merged data cells`                            |
 | `t3-wide-unknown-merges` | XLSB                       | The same wide table as `t2-wide`                                 | T3   | `merged cells unknown (XLSB)`, `columns 9 > 8` |
 | `t3-unknown-merges`      | XLSB                       | The same small table as `t1-small`, without merges               | T3   | `merged cells unknown (XLSB)`                  |
 
@@ -52,10 +53,11 @@ python3 -m venv /tmp/tblctl-fixtures-venv
 git diff --exit-code -- tests/fixtures
 ```
 
-The generator uses Python 3 and the pinned `xlwt` dependency. All data lives in
-`generate.py`. ZIP entries use fixed timestamps, permissions and ordering, and
-are stored without compression to avoid compression-library differences.
-Regenerating unchanged inputs produces identical bytes.
+The generator uses Python 3 and the pinned `xlwt` dependency. All data of the
+generated files lives in `generate.py`. ZIP entries use fixed timestamps,
+permissions and ordering, and are stored without compression to avoid
+compression-library differences. Regenerating unchanged inputs produces
+identical bytes.
 
 - **XLS:** `xlwt` 1.3.0 writes BIFF8 records in an OLE compound file.
   `write_merge` writes the merged data cells. Each file is 5,632 bytes.

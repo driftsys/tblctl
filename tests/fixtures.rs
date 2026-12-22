@@ -1,4 +1,5 @@
-//! Classification of committed files. Python is only needed to regenerate them.
+//! Classification and imported values of committed files. Python is only needed
+//! to regenerate the generated ones; the files in `calamine/` are copies.
 
 use assert_cmd::Command;
 use serde_json::{json, Value};
@@ -133,6 +134,62 @@ fn xlsb_over_the_size_limits_still_reports_unknown_merges() {
 #[test]
 fn xls_header_only_merge_is_not_a_data_merge() {
     classify("t1-header-merged.xls", "t1", "markdown", &[], 1, 2);
+    // The repeated value shows that the reader saw the merge.
+    assert_eq!(
+        import("t1-header-merged.xls", "Data"),
+        ["Shared,Shared", "Limit,10"]
+    );
+}
+
+#[test]
+fn xls_merge_from_the_header_into_the_data_is_a_data_merge() {
+    classify(
+        "t3-header-data-merged.xls",
+        "t3",
+        "link",
+        &["merged data cells"],
+        1,
+        2,
+    );
+}
+
+#[test]
+fn office_authored_files_are_classified() {
+    let merged = ["2 visible sheets", "merged data cells"];
+    let unknown = ["merged cells unknown (XLSB)"];
+    // File, then rule, rows, columns and reasons of each table.
+    type Table<'a> = (&'a str, u64, u64, &'a [&'a str]);
+    let cases: [(&str, &[Table]); 4] = [
+        ("date.xls", &[("t1", 2, 2, &[])]),
+        ("date.xlsb", &[("t3", 2, 2, &unknown)]),
+        ("date.ods", &[("t1", 3, 2, &[])]),
+        (
+            "merged_range.xls",
+            &[("t3", 3, 8, &merged), ("t3", 3, 6, &merged)],
+        ),
+    ];
+    for (file, tables) in cases {
+        let out = Command::cargo_bin("tblctl")
+            .unwrap()
+            .args(["classify", "--json"])
+            .arg(
+                Path::new(env!("CARGO_MANIFEST_DIR"))
+                    .join("tests/fixtures/calamine")
+                    .join(file),
+            )
+            .output()
+            .unwrap();
+        assert_eq!(out.status.code(), Some(0), "{file}: {out:?}");
+        let v: Value = serde_json::from_slice(&out.stdout).unwrap();
+        let found: Vec<Value> = v["results"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|t| json!([t["rule"], t["rows"], t["columns"], t["reasons"]]))
+            .collect();
+        let expected: Vec<Value> = tables.iter().map(|t| json!(t)).collect();
+        assert_eq!(found, expected, "{file}");
+    }
 }
 
 /// Rows of `sheet` after `import --as csv`.
@@ -173,8 +230,10 @@ fn office_authored_dates_and_numbers_are_read() {
 
 #[test]
 fn office_authored_xls_merges_cover_the_right_cells() {
-    // Merges span rows, columns and both. Each cell holds its own address, so
-    // a repeated address shows the exact merged range.
+    // Merges span rows, columns and both. The first cell of each merge holds
+    // its own address, so a repeated address shows the merged range. The merge
+    // F1:H4 of Sheet2 is clipped to the used range A1:F4, so its end column is
+    // not checked.
     assert_eq!(
         import("calamine/merged_range.xls", "Sheet1"),
         [

@@ -22,6 +22,7 @@ DATA = {
     "t2-wide": [[f"Field {i}" for i in range(1, 10)], [str(i) for i in range(1, 10)]],
     "t3-merged": [["Item", "Value"], ["Shared", ""], ["Limit", "10"]],
     "t1-header-merged": [["Shared", ""], ["Limit", "10"]],
+    "t3-header-data-merged": [["Shared", "Value"], ["", "10"]],
 }
 
 
@@ -56,16 +57,18 @@ def content_types(parts):
     )
 
 
-def xls(path, rows, merged, merged_row=1):
+def xls(path, rows, merged, span=(1, 1, 0, 1)):
+    """Merge the cells of `span` (first row, last row, first column, last column)."""
+    r0, r1, c0, c1 = span
     book = xlwt.Workbook()
     sheet = book.add_sheet("Data")
     for r, row in enumerate(rows):
         for c, value in enumerate(row):
-            if merged and r == merged_row:
+            if merged and r0 <= r <= r1 and c0 <= c <= c1:
                 continue
             sheet.write(r, c, value)
     if merged:
-        sheet.write_merge(merged_row, merged_row, 0, 1, "Shared")
+        sheet.write_merge(r0, r1, c0, c1, "Shared")
     book.save(str(path))
 
 
@@ -187,7 +190,8 @@ def main():
         rows = DATA[name]
         for writer in (xls, xlsx, ods, docx):
             writer(ROOT / f"{name}.{writer.__name__}", rows, name == "t3-merged")
-    xls(ROOT / "t1-header-merged.xls", DATA["t1-header-merged"], True, merged_row=0)
+    xls(ROOT / "t1-header-merged.xls", DATA["t1-header-merged"], True, span=(0, 0, 0, 1))
+    xls(ROOT / "t3-header-data-merged.xls", DATA["t3-header-data-merged"], True, span=(0, 1, 0, 0))
     xlsb(ROOT / "t0-revision-history.xlsb", DATA["t0-revision-history"])
     xlsb(ROOT / "t3-unknown-merges.xlsb", DATA["t1-small"])
     xlsb(ROOT / "t3-wide-unknown-merges.xlsb", DATA["t2-wide"])

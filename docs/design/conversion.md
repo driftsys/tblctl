@@ -166,7 +166,7 @@ envelope. `classify` and `check` report each unreadable file and continue;
 
 - Colour detection for XLS, XLSB, ODS and DOCX (see Readers).
 - OCR of table pictures (out of scope for v0.1).
-- Merges in XLSB files, and images in XLS and XLSB files (these tables are T3,
-  see Readers).
+- Merges in XLSB files, and images in XLS and XLSB files (these tables are T3
+  unless T0 skips them, see Readers).
 - A link stub for a source on another Windows drive than `--out`: the relative
   path is not valid.
