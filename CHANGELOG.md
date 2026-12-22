@@ -1,5 +1,25 @@
 # Changelog
 
+## [0.2.3] (2026-12-22)
+
+### Bug Fixes
+
+- **classify:** ignore the link font colour of hyperlink cells ([#18])
+  ([a7af010])
+
+### Features
+
+- **check:** pass a table that is a T0 revision history ([#20]) ([ae190ad])
+- **check:** add the REVIEW state and make --strict work ([#19]) ([31b5e73])
+
+[0.2.3]: https://github.com/driftsys/tblctl/compare/v0.2.2...v0.2.3
+[a7af010]: https://github.com/driftsys/tblctl/commit/a7af010
+[#18]: https://github.com/driftsys/tblctl/issues/18
+[ae190ad]: https://github.com/driftsys/tblctl/commit/ae190ad
+[#20]: https://github.com/driftsys/tblctl/issues/20
+[31b5e73]: https://github.com/driftsys/tblctl/commit/31b5e73
+[#19]: https://github.com/driftsys/tblctl/issues/19
+
 ## [0.2.2] (2026-12-06)
 
 ### Bug Fixes
