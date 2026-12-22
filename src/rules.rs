@@ -271,6 +271,21 @@ mod tests {
     }
 
     #[test]
+    fn revision_history_is_t0_when_merges_or_images_are_unknown() {
+        for set in [
+            |f: &mut Facts| f.merges_unknown = true,
+            |f: &mut Facts| f.images_unknown = Some("XLS"),
+            |f: &mut Facts| f.images_unknown = Some("XLSB"),
+        ] {
+            let mut g = grid(&[&["Version", "Date", "Author"], &["1", "2020", "me"]]);
+            set(&mut g.facts);
+            let v = classify(&[g], &LIMITS);
+            assert_eq!(v[0].rule, Rule::T0);
+            assert_eq!(v[0].reasons, ["revision history"]);
+        }
+    }
+
+    #[test]
     fn revision_history_needs_whole_words_in_two_columns() {
         for (header, want) in [
             (&["Date", "Description"][..], Rule::T0),
