@@ -43,6 +43,13 @@ From source:
 cargo install tblctl
 ```
 
+## Agent skill
+
+[`skills/tblctl/SKILL.md`](skills/tblctl/SKILL.md) tells a coding agent when to
+run `tblctl` and how to react to each result. To use it in a project, copy the
+`skills/tblctl` directory into the skills directory of your agent, for example
+`.claude/skills/` for Claude Code.
+
 ## Usage
 
 Inputs: XLSX, XLSM, XLS, XLSB, ODS, DOCX, CSV and Markdown.

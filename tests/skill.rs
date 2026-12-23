@@ -1,0 +1,131 @@
+//! Keeps `skills/tblctl/SKILL.md` in step with the command line: runs its
+//! commands, and compares the options, rules and limits that it names.
+
+use assert_cmd::Command;
+use std::path::Path;
+use tempfile::TempDir;
+
+const SKILL: &str = include_str!("../skills/tblctl/SKILL.md");
+
+/// A project with a small source table and a page that has text.
+fn project() -> TempDir {
+    let dir = TempDir::new().unwrap();
+    for sub in ["att", "docs"] {
+        std::fs::create_dir(dir.path().join(sub)).unwrap();
+    }
+    let source = dir.path().join("att/limits.xlsx");
+    std::fs::copy("tests/fixtures/t1-small.xlsx", source).unwrap();
+    std::fs::write(dir.path().join("docs/spec.md"), "| A |\n| - |\n| 1 |\n").unwrap();
+    dir
+}
+
+/// Runs a `tblctl` command line without quotes in `dir`; returns its exit code
+/// and stdout.
+fn run(dir: &Path, line: &str) -> (i32, String) {
+    let args = line.strip_prefix("tblctl ").expect(line);
+    let out = Command::cargo_bin("tblctl")
+        .unwrap()
+        .args(args.split_whitespace())
+        .current_dir(dir)
+        .output()
+        .unwrap();
+    (
+        out.status.code().unwrap(),
+        String::from_utf8(out.stdout).unwrap(),
+    )
+}
+
+/// The options that the help of `command` defines, without its examples.
+fn options(command: &str) -> Vec<String> {
+    let (code, help) = run(Path::new("."), &format!("tblctl {command} --help"));
+    assert_eq!(code, 0, "no command {command}");
+    help.lines()
+        .filter_map(|line| line.trim().strip_prefix("-h, ").or(Some(line.trim())))
+        .filter(|line| line.starts_with("--"))
+        .map(|line| line.split_whitespace().next().unwrap().to_string())
+        .collect()
+}
+
+#[test]
+fn commands_of_the_steps_pass_on_a_small_table() {
+    let lines: Vec<&str> = SKILL
+        .split("```sh")
+        .skip(1)
+        .map(|block| block.split("```").next().unwrap().trim())
+        .collect();
+    let starts = ["tblctl classify ", "tblctl import ", "tblctl check "];
+    assert_eq!(lines.len(), starts.len());
+    let dir = project();
+    for (line, start) in lines.iter().zip(starts) {
+        assert!(line.starts_with(start), "expected `{start}`, got `{line}`");
+        let (code, out) = run(dir.path(), line);
+        assert_eq!(code, 0, "{line}\n{out}");
+    }
+}
+
+#[test]
+fn commands_and_options_in_the_skill_exist() {
+    let commands = ["classify", "import", "check", "export"];
+    let mut options_seen = Vec::new();
+    for part in SKILL.split(['`', '\n']).map(str::trim) {
+        let first = part.strip_prefix("tblctl ").unwrap_or(part);
+        let first = first.split(' ').next().unwrap();
+        let known = if part.starts_with("tblctl ") || commands.contains(&first) {
+            options(first)
+        } else if first.starts_with("--") && first != "---" {
+            options_seen.push(first);
+            commands.map(options).concat()
+        } else {
+            continue;
+        };
+        for option in part.split(' ').filter(|word| word.starts_with("--")) {
+            assert!(known.iter().any(|k| k == option), "{part}: {option}");
+        }
+    }
+    for option in ["--as", "--sheet", "--strict", "--max-rows"] {
+        assert!(options_seen.contains(&option), "{option} not found");
+    }
+}
+
+/// `import` replaces the whole page, as the skill warns.
+#[test]
+fn import_replaces_an_existing_page() {
+    let dir = project();
+    let page = dir.path().join("docs/spec.md");
+    std::fs::write(&page, "# Text to keep\n").unwrap();
+    let (code, _) = run(
+        dir.path(),
+        "tblctl import att/limits.xlsx --out docs/spec.md",
+    );
+    assert_eq!(code, 0);
+    assert!(!std::fs::read_to_string(&page).unwrap().contains("keep"));
+}
+
+#[test]
+fn rules_and_limits_match_the_tool() {
+    let mut real: Vec<String> = Vec::new();
+    for (file, target) in [
+        ("t0-revision-history.xlsx", "skip"),
+        ("t1-small.xlsx", "markdown"),
+        ("t2-wide.xlsx", "csv"),
+        ("t3-merged.xlsx", "link"),
+    ] {
+        let line = format!("tblctl classify tests/fixtures/{file}");
+        let (_, out) = run(Path::new("."), &line);
+        let mut words = out.split_whitespace();
+        real.push(words.next().unwrap().to_string());
+        assert_eq!(words.next(), Some(target), "{file}");
+    }
+    let listed: Vec<&str> = SKILL
+        .lines()
+        .filter_map(|line| line.strip_prefix("| `")?.split('`').next())
+        .collect();
+    assert_eq!(listed, real);
+
+    let help = run(Path::new("."), "tblctl check --help").1;
+    let limits = SKILL.split_whitespace().collect::<Vec<_>>().join(" ");
+    assert!(limits.contains("30 rows, 8 columns or 120 characters"));
+    for limit in ["30", "8", "120"] {
+        assert!(help.contains(&format!("[default: {limit}]")), "{limit}");
+    }
+}
