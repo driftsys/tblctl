@@ -25,6 +25,13 @@ just release    # git-std bump (changelog + tag) on a clean, CI-green main
 CI (`.github/workflows/ci.yml`) runs only `just` recipes. Releases are built by
 cargo-dist (`release.yml`) on a `v*` tag.
 
+## Agent skill
+
+`skills/tblctl/SKILL.md` teaches agents to use the tool. Update it in the same
+change as a command, an option, a rule or a limit. `tests/skill.rs` runs the
+steps of the skill, and checks the commands, options, limits and the rule table
+of the skill. It does not notice a new command, option or rule.
+
 ## Workflow
 
 - Conventional Commits, enforced by the `commit-msg` hook (`git std lint`) with
