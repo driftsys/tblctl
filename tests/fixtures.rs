@@ -139,6 +139,88 @@ fn an_xls_or_xlsb_workbook_with_a_picture_has_unknown_images() {
     );
 }
 
+/// `Book` is the stream name of Excel 5 and 95.
+#[test]
+fn a_picture_in_an_old_xls_record_marks_its_sheet() {
+    for name in [
+        "t3-old-picture.xls",
+        "t3-old-picture-book.xls",
+        "t3-old-picture-after-hidden.xls",
+    ] {
+        classify(name, "t3", "link", &["images"], 1, 2);
+    }
+    classify("t1-hidden-old-picture.xls", "t1", "markdown", &[], 1, 2);
+}
+
+/// The sheet does not start with a `BOF` record here. calamine still reads its cells.
+#[test]
+fn an_xls_file_that_cannot_be_searched_has_unknown_images() {
+    let mut file = include_bytes!("fixtures/t1-small.xls").to_vec();
+    let bof = file.windows(2).rposition(|w| w == [0x09, 0x08]).unwrap();
+    file[bof] = 0xFF;
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("damaged.xls");
+    std::fs::write(&path, file).unwrap();
+    classify(
+        path.to_str().unwrap(),
+        "t3",
+        "link",
+        &["images unknown (XLS)"],
+        1,
+        2,
+    );
+}
+
+/// The reasons of each table of an XLS file with two visible sheets.
+fn reasons_of_two_sheets(file: &[u8]) -> [Value; 2] {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("two.xls");
+    std::fs::write(&path, file).unwrap();
+    let out = Command::cargo_bin("tblctl")
+        .unwrap()
+        .args(["classify", "--json"])
+        .arg(&path)
+        .output()
+        .unwrap();
+    let v: Value = serde_json::from_slice(&out.stdout).unwrap();
+    assert_eq!(v["results"].as_array().unwrap().len(), 2, "{v}");
+    [0, 1].map(|i| v["results"][i]["reasons"].clone())
+}
+
+#[test]
+fn an_old_picture_marks_only_its_sheet_and_a_damaged_file_marks_every_sheet() {
+    let mut file = include_bytes!("fixtures/t3-old-picture-second-sheet.xls").to_vec();
+    let sheets = "2 visible sheets";
+    assert_eq!(
+        reasons_of_two_sheets(&file),
+        [json!([sheets]), json!([sheets, "images"])]
+    );
+    // The last sheet does not start with a `BOF` record. calamine still reads
+    // the cells.
+    let bof = file.windows(2).rposition(|w| w == [0x09, 0x08]).unwrap();
+    file[bof] = 0xFF;
+    let unknown = json!([sheets, "images unknown (XLS)"]);
+    assert_eq!(reasons_of_two_sheets(&file), [unknown.clone(), unknown]);
+}
+
+#[test]
+fn import_links_to_a_workbook_with_an_old_picture() {
+    let dir = tempfile::tempdir().unwrap();
+    let source = dir.path().join("a.xls");
+    std::fs::write(&source, include_bytes!("fixtures/t3-old-picture.xls")).unwrap();
+    let out = dir.path().join("a.md");
+    Command::cargo_bin("tblctl")
+        .unwrap()
+        .arg("import")
+        .arg(&source)
+        .arg("--out")
+        .arg(&out)
+        .assert()
+        .success();
+    let text = std::fs::read_to_string(&out).unwrap();
+    assert!(text.contains("](a.xls)") && !text.contains('|'), "{text}");
+}
+
 #[test]
 fn a_revision_history_with_a_picture_is_skipped() {
     let file = include_bytes!("fixtures/t0-picture.xls");
