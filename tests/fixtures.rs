@@ -120,6 +120,33 @@ fn xlsb_reports_unknown_merges_but_skips_revision_history() {
 }
 
 #[test]
+fn an_xls_or_xlsb_workbook_with_a_picture_has_unknown_images() {
+    classify(
+        "t3-picture.xls",
+        "t3",
+        "link",
+        &["images unknown (XLS)"],
+        1,
+        2,
+    );
+    classify(
+        "t3-picture.xlsb",
+        "t3",
+        "link",
+        &["merged cells unknown (XLSB)", "images unknown (XLSB)"],
+        1,
+        2,
+    );
+}
+
+#[test]
+fn a_revision_history_with_a_picture_is_skipped() {
+    let file = include_bytes!("fixtures/t0-picture.xls");
+    assert!(file.windows(8).any(|w| w == b"\x89PNG\r\n\x1a\n"));
+    classify("t0-picture.xls", "t0", "skip", &["revision history"], 2, 4);
+}
+
+#[test]
 fn xlsb_over_the_size_limits_still_reports_unknown_merges() {
     classify(
         "t3-wide-unknown-merges.xlsb",
