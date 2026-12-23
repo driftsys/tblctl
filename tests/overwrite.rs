@@ -138,14 +138,19 @@ fn the_page_is_kept_with_each_format_option_unless_forced() {
 /// A link to a source with an unusual name can be written again.
 #[test]
 fn a_link_to_an_unusual_file_name_is_replaced() {
-    for name in [
+    let mut names = vec![
         "a b",
         "a(b)",
         "a (b) c",
         "a [1] c",
         "a](b)",
         "50% #1 — x, y",
-    ] {
+    ];
+    // On Windows a backslash separates folders.
+    if cfg!(unix) {
+        names.extend([r"a\b", r"a\_b", r"a\[1]"]);
+    }
+    for name in names {
         let dir = TempDir::new().unwrap();
         let source = dir.path().join(format!("{name}.xlsx"));
         std::fs::copy("tests/fixtures/t3-merged.xlsx", &source).unwrap();

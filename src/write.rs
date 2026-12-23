@@ -135,8 +135,8 @@ pub fn link_stub(grid: &Grid, source: &Path, out: &Path) -> Result<String> {
     ))
 }
 
-/// Whether `text` is only one link stub, as `link_stub` writes it; a formatter
-/// can have wrapped it. The label of a stub starts with the name of the file
+/// Whether `text` is only one link stub, as `link_stub` writes it or wrote it up
+/// to 0.3.0; a formatter can have wrapped it. The label of a stub starts with the name of the file
 /// that it links. A path that needs `<>` and has lost them is not a stub: the
 /// end of such a link is unknown, so text after it could be lost.
 pub fn is_link_stub(text: &str) -> bool {
@@ -392,30 +392,51 @@ mod tests {
         );
     }
 
+    /// On Windows a backslash separates folders.
+    #[cfg(unix)]
     #[test]
-    fn a_backslash_in_a_name_is_escaped_and_read_back() {
+    fn a_backslash_in_a_path_is_escaped_and_read_back() {
         for (file, label, target) in [
             (r"a\b.xlsx", r"a\\b.xlsx", "a%5Cb.xlsx"),
             (r"a\_b.xlsx", r"a\\_b.xlsx", "a%5C_b.xlsx"),
             (r"a\[1].xlsx", r"a\\\[1\].xlsx", "a%5C[1].xlsx"),
             (r"a\\b%5C.xlsx", r"a\\\\b%5C.xlsx", "a%5C%5Cb%255C.xlsx"),
             (r"a\ b.xlsx", r"a\\ b.xlsx", "<a%5C b.xlsx>"),
+            (r"d\e/a.xlsx", "a.xlsx", "d%5Ce/a.xlsx"),
         ] {
-            let mut g = grid(&[&["a"], &["1"]]);
-            g.name = r"S\".into();
+            let g = grid(&[&["a"], &["1"]]);
             let s = link_stub(&g, &Path::new("/r").join(file), Path::new("/r/t.md")).unwrap();
-            let expected = format!("[{label} — S\\\\, 1 rows × 1 columns]({target})\n");
+            let expected = format!("[{label} — Sheet1, 1 rows × 1 columns]({target})\n");
             assert_eq!(s, expected);
             assert!(is_link_stub(&s), "{s}");
         }
     }
 
+    #[test]
+    fn a_backslash_in_a_sheet_name_is_escaped_and_read_back() {
+        let mut g = grid(&[&["a"], &["1"]]);
+        g.name = r"S\".into();
+        let s = link_stub(&g, Path::new("/r/a.xlsx"), Path::new("/r/t.md")).unwrap();
+        assert_eq!(s, "[a.xlsx — S\\\\, 1 rows × 1 columns](a.xlsx)\n");
+        assert!(is_link_stub(&s), "{s}");
+    }
+
     /// Up to 0.3.0 a backslash was written as it is.
     #[test]
-    fn an_older_stub_with_a_backslash_is_read() {
-        for name in [r"a\b.xlsx", r"a\_b.xlsx"] {
-            let s = format!("[{name} — S, 1 rows × 1 columns]({name})\n");
-            assert!(is_link_stub(&s), "{s}");
+    fn a_stub_links_the_file_that_its_label_names() {
+        for (label, target, stub) in [
+            (r"a\b.xlsx — S", r"a\b.xlsx", true),
+            (r"a\_b.xlsx — S", r"a\_b.xlsx", true),
+            (r"a\_b c.xlsx — S", r"<a\_b c.xlsx>", true),
+            (r"a.xlsx — S\", "a.xlsx", true),
+            (r"a\b.xlsx — S", "a%5Cb.xlsx", true),
+            (r"a\_b.xlsx — S", "a_b.xlsx", true),
+            (r"a\_b.xlsx — S", "a%5C_b.xlsx", false),
+            (r"ab.xlsx — S", "a%5Cb.xlsx", false),
+            (r"ab.xlsx — S", r"a\b.xlsx", false),
+        ] {
+            let s = format!("[{label}, 1 rows × 1 columns]({target})\n");
+            assert_eq!(is_link_stub(&s), stub, "{s}");
         }
     }
 
