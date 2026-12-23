@@ -1,10 +1,10 @@
 //! Decides whether cell colour carries meaning.
 //!
 //! With 4 or more data rows, colour is decorative when every data cell's
-//! colour depends only on its column and the parity of its row (column
-//! colours and row bands). With 2 or 3 data rows, cells are compared by column
-//! only. With 1 data row, any data cell whose colour differs from the colour
-//! of style 0 is meaningful.
+//! colour depends only on its column and the parity of its row, and the two
+//! parities differ in every column (row bands) or in none (column colours).
+//! With 2 or 3 data rows, cells are compared by column only. With 1 data row,
+//! any data cell whose colour differs from the colour of style 0 is meaningful.
 
 use anyhow::{Context, Result};
 use quick_xml::events::{BytesStart, Event};
@@ -27,12 +27,10 @@ pub type Colour = (Option<String>, Option<String>);
 /// Each item is (row, col, colour).
 ///
 /// With 4 or more data rows, colour is decorative when it depends only on the
-/// column and the parity of the row, so two cells with the same column and
-/// the same row parity but different colours make it meaningful. A row band
-/// covers the whole row, so it is also meaningful when the two parities differ
-/// in some columns only. With fewer
-/// than 4 data rows, row parity is not evidence of banding, so cells are
-/// compared by column only. With exactly 1 data row, any coloured cell makes
+/// column and the parity of the row, and the two parities differ in every
+/// column or in none. A row band covers the whole row, so colour that
+/// alternates in some columns only is meaningful. With fewer than 4 data rows,
+/// row parity is not evidence of banding, so cells are compared by column only. With exactly 1 data row, any coloured cell makes
 /// it meaningful.
 pub fn varies(cells: &[(u32, u32, Colour)]) -> bool {
     let mut rows: Vec<u32> = cells.iter().map(|(row, _, _)| *row).collect();
@@ -591,19 +589,38 @@ mod tests {
         assert!(!varies(&cells));
     }
 
-    /// A band covers the whole row. A status column can alternate by chance.
+    /// A band covers the whole row. A status column can alternate by chance,
+    /// in its fill or in its font, also beside a column with one colour.
     #[test]
     fn colour_that_alternates_in_some_columns_only_is_meaningful() {
-        for columns in [&[1][..], &[0, 2]] {
+        let font = (None, Some("FFFF0000".to_string()));
+        for (columns, on, beside) in [
+            (&[1][..], red(), none()),
+            (&[0, 2], red(), none()),
+            (&[1], font, none()),
+            (&[1], none(), red()),
+        ] {
             let cells = grid(|row, col| {
                 if columns.contains(&col) && row % 2 == 0 {
-                    red()
+                    on.clone()
                 } else {
-                    none()
+                    beside.clone()
                 }
             });
-            assert!(varies(&cells), "{columns:?}");
+            assert!(varies(&cells), "{columns:?} {on:?} {beside:?}");
         }
+    }
+
+    /// The limit of the rule: every column alternates here.
+    #[test]
+    fn a_status_column_in_a_table_with_row_bands_is_not_seen() {
+        let green = (Some("FF00FF00".to_string()), None);
+        let cells = grid(|row, col| match (row % 2, col) {
+            (0, _) => red(),
+            (_, 1) => green.clone(),
+            _ => none(),
+        });
+        assert!(!varies(&cells));
     }
 
     #[test]
@@ -1061,26 +1078,38 @@ mod tests {
         assert!(!same.meaningful(START, END));
     }
 
-    /// Styles 1 and 2 are gradients that differ in their last stop. Style 3
-    /// is a gradient with the stops of style 1.
+    /// Style 2 differs from style 1 in the last stop, style 3 in the first
+    /// stop, and style 4 in the angle only. The colours after the fills belong
+    /// to a border and to a conditional format.
     #[test]
     fn a_gradient_fill_is_known_by_the_colours_of_its_stops() {
-        let gradient = |rgb: &str| {
+        let gradient = |degree: u32, first: &str, last: &str| {
             format!(
-                r#"<fill><gradientFill degree="90"><stop position="0"><color theme="0"/></stop>
-                <stop position="1"><color rgb="{rgb}"/></stop></gradientFill></fill>"#
+                r#"<fill><gradientFill degree="{degree}"><stop position="0"><color rgb="{first}"/></stop>
+                <stop position="1"><color rgb="{last}"/></stop></gradientFill></fill>"#
             )
         };
-        let (red, green) = (gradient("FFFF0000"), gradient("FF00FF00"));
+        let fills = [
+            gradient(90, "FFFFFFFF", "FFFF0000"),
+            gradient(90, "FFFFFFFF", "FF00FF00"),
+            gradient(90, "FF000000", "FFFF0000"),
+            gradient(45, "FFFFFFFF", "FFFF0000"),
+        ];
+        let xfs: String = (0..=4)
+            .map(|i| format!(r#"<xf fontId="0" fillId="{i}"/>"#))
+            .collect();
         let styles = format!(
-            r#"<styleSheet><fonts><font/></fonts><fills><fill/>{red}{green}{red}</fills>
-            <cellXfs><xf fontId="0" fillId="0"/><xf fontId="0" fillId="1"/>
-            <xf fontId="0" fillId="2"/><xf fontId="0" fillId="3"/></cellXfs></styleSheet>"#
+            r#"<styleSheet><fonts><font/></fonts><fills><fill/>{}</fills>
+            <borders><border><left><color rgb="FF123456"/></left></border></borders>
+            <cellXfs>{xfs}</cellXfs><dxfs><dxf>{}</dxf></dxfs></styleSheet>"#,
+            fills.concat(),
+            fills[1],
         );
         for (b, meaningful) in [
             ([0, 0, 1, 0], true),
             ([1, 1, 2, 1], true),
-            ([1, 1, 3, 1], false),
+            ([1, 1, 3, 1], true),
+            ([1, 1, 4, 1], false),
         ] {
             let colour = read_with_styles(&styles, &sheet(&plain_rows(&column_b(b))));
             assert_eq!(colour.meaningful(START, END), meaningful, "{b:?}");

@@ -156,7 +156,8 @@ pub fn classify(grids: &[Grid], limits: &Limits) -> Vec<Verdict> {
                     reasons: vec![format!("duplicate of {first}")],
                 };
             }
-            seen.insert(hash, format!("{}#{}", g.file, g.name));
+            seen.entry(hash)
+                .or_insert_with(|| format!("{}#{}", g.file, g.name));
             if is_revision_history(g) {
                 return Verdict {
                     rule: Rule::T0,
@@ -355,8 +356,19 @@ mod tests {
             rules(&[plain.clone(), coloured.clone()]),
             [Rule::T1, Rule::T3]
         );
-        assert_eq!(rules(&[coloured.clone(), plain]), [Rule::T3, Rule::T0]);
-        assert_eq!(rules(&[coloured.clone(), coloured]), [Rule::T3, Rule::T3]);
+        assert_eq!(
+            rules(&[coloured.clone(), plain.clone()]),
+            [Rule::T3, Rule::T0]
+        );
+        assert_eq!(
+            rules(&[coloured.clone(), coloured.clone()]),
+            [Rule::T3, Rule::T3]
+        );
+        // A later duplicate names the first table.
+        let first = grid(&[&["a"], &["1"]]);
+        coloured.name = "coloured".into();
+        let v = classify(&[first.clone(), coloured, first], &LIMITS);
+        assert_eq!(v[2].reasons, ["duplicate of f#s"]);
     }
 
     #[test]

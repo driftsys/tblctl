@@ -136,10 +136,10 @@ pub fn link_stub(grid: &Grid, source: &Path, out: &Path) -> Result<String> {
 }
 
 /// Whether `text` is only one link stub, as `link_stub` writes it or wrote it
-/// up to 0.3.0, except an older one with a bracket after a backslash. A
-/// formatter can have wrapped it. The label of a stub starts with the name of
-/// the file that it links. A path that needs `<>` and has lost them is not a stub: the
-/// end of such a link is unknown, so text after it could be lost.
+/// up to 0.3.0; a formatter can have wrapped it. An older stub with a bracket
+/// after a backslash can be refused. The label of a stub starts with the name
+/// of the file that it links. A path that needs `<>` and has lost them is not a
+/// stub: the end of such a link is unknown, so text after it could be lost.
 pub fn is_link_stub(text: &str) -> bool {
     if text.lines().any(|l| l.trim().is_empty()) {
         return false;
@@ -437,6 +437,7 @@ mod tests {
             (r"a\_b.xlsx — S", "a%5C_b.xlsx", false),
             (r"ab.xlsx — S", "a%5Cb.xlsx", false),
             (r"ab.xlsx — S", r"a\b.xlsx", false),
+            (r"a\\[1\].xlsx — S", r"a\[1].xlsx", false),
             ("Keep this. a.xlsx — S", "a.xlsx", false),
             ("a.xlsx Keep this. S", "a.xlsx", false),
         ] {
