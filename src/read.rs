@@ -155,9 +155,15 @@ fn cell_text(d: &Data) -> String {
     match d {
         Data::Empty => String::new(),
         Data::Float(f) if f.fract() == 0.0 && f.abs() < 1e15 => format!("{}", *f as i64),
-        // A serial number below 1 is a time of day without a date.
-        Data::DateTime(dt) if dt.is_duration() || (0.0..1.0).contains(&dt.as_f64()) => {
+        Data::DateTime(dt) if dt.is_duration() => {
             hours_minutes_seconds((dt.as_f64() * MS_PER_DAY).round() as i64)
+        }
+        // A serial number below 1 is a time of day without a date. With the
+        // 1904 date system it can also be a time on 1904-01-01: calamine does
+        // not give the number format, which would tell them apart.
+        Data::DateTime(dt) if (0.0..1.0).contains(&dt.as_f64()) => {
+            let ms = (dt.as_f64() * MS_PER_DAY).round() as i64;
+            hours_minutes_seconds(ms % MS_PER_DAY as i64)
         }
         Data::DateTime(dt) => match dt.as_datetime() {
             Some(t) if t.time() == chrono::NaiveTime::MIN => t.format("%Y-%m-%d").to_string(),
@@ -558,6 +564,7 @@ mod tests {
             (2.0, "48:00:00"),
             (10.632060185185185, "255:10:10"),
             (1.2345 / 86400.0, "00:00:01.235"),
+            (0.005 / 86400.0, "00:00:00.005"),
             (59.9999 / 86400.0, "00:01:00"),
             (-0.0625, "-01:30:00"),
         ] {
@@ -569,12 +576,21 @@ mod tests {
     #[test]
     fn excel_times_of_day_have_no_date() {
         for is_1904 in [false, true] {
-            for (value, text) in [(0.0, "00:00:00"), (8.5 / 24.0, "08:30:00")] {
+            for (value, text) in [
+                (0.0, "00:00:00"),
+                (8.5 / 24.0, "08:30:00"),
+                // Rounds to midnight.
+                (0.9999999999, "00:00:00"),
+            ] {
                 let kind = calamine::ExcelDateTimeType::DateTime;
                 assert_eq!(excel(value, kind, is_1904), text, "{value} {is_1904}");
             }
         }
         let kind = calamine::ExcelDateTimeType::DateTime;
+        // 1 is the first day of the 1900 date system.
+        assert_eq!(excel(1.0, kind, false), "1900-01-01");
+        assert_eq!(excel(1.5, kind, false), "1900-01-01 12:00:00");
+        assert_eq!(excel(-0.5, kind, false), "1899-12-30 12:00:00");
         assert_eq!(excel(44197.0, kind, false), "2021-01-01");
         assert_eq!(excel(44197.5, kind, false), "2021-01-01 12:00:00");
     }
@@ -587,12 +603,17 @@ mod tests {
             ("P2DT1H", "49:00:00"),
             ("PT90M", "01:30:00"),
             ("PT10H10M10.123456S", "10:10:10.123"),
+            ("PT10.1236S", "00:00:10.124"),
             ("-PT1H30M", "-01:30:00"),
             // Not a duration in days and smaller units: kept as it is.
             ("P1Y", "P1Y"),
             ("PT", "PT"),
             ("P1H", "P1H"),
             ("PT1", "PT1"),
+            ("PT1H30", "PT1H30"),
+            ("P1DT1", "P1DT1"),
+            ("PT-1H", "PT-1H"),
+            ("PT+1H", "PT+1H"),
             ("text", "text"),
         ] {
             assert_eq!(cell_text(&Data::DurationIso(iso.into())), text, "{iso}");

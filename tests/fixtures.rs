@@ -240,7 +240,7 @@ fn generated_xls_dates_times_and_durations_are_read() {
         [
             "Case,Value",
             "date,2021-01-01",
-            "date and time,2021-01-01 10:10:10",
+            "date and time,2021-01-01 10:20:30",
             "time of day,08:30:00",
             "midnight,00:00:00",
             "duration,01:30:00",

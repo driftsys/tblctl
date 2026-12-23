@@ -27,7 +27,7 @@ DATA = {
 
 TIMES = [
     ("date", 44197, "yyyy-mm-dd"),
-    ("date and time", 44197 + 36610 / 86400, "yyyy-mm-dd hh:mm:ss"),
+    ("date and time", 44197 + 37230 / 86400, "yyyy-mm-dd hh:mm:ss"),
     ("time of day", 8.5 / 24, "hh:mm"),
     ("midnight", 0, "hh:mm"),
     ("duration", 0.0625, "[h]:mm"),
