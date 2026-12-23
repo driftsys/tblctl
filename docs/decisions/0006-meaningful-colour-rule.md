@@ -50,6 +50,10 @@ ignored.
   the column and the parity of the row, and the two parities differ in every
   column or in none. Any other variation is meaningful, so a highlighted total
   row is meaningful.
+- Colour on a part of the text of a data cell (rich text) is meaningful,
+  whatever the number of data rows, unless it is automatic, the colour of the
+  default font or the colour of the cell's own font. A cell whose whole text is
+  one such part counts too.
 - A gradient fill is a fill, known by the colours of its stops.
 - A table with meaningful colour is not skipped as a duplicate (T0) of a table
   with the same text.
@@ -63,17 +67,18 @@ ignored.
 - Colours that are equal but encoded differently (for example `rgb` and `theme`)
   compare as different, which can give a false T3.
 - Known limits, accepted: number-format colour (`[Red]`) is not detected,
-  because it normally follows from the value, which is kept; colour that
+  because it normally follows from the value, which is kept; cell colour that
   alternates exactly in every column is read as banding, also when it is a
   status colour on whole rows or a status column in a table with row bands; a
-  row band that leaves out a used column gives a false T3; colour set on part of
-  a cell's text (rich text) is not detected, only the cell style's font colour
-  is; a link cell whose blue font is written as a colour other than a link
-  colour (for example an `rgb` blue set directly instead of the Hyperlink cell
-  style) can give a false T3. When a colour part cannot be read, the file is
-  still classified, with no colour detected for the affected sheet (or for the
-  whole file when the workbook, relationships or styles part is unreadable), so
-  such a table can be T1 or T2.
+  row band that leaves out a used column gives a false T3; a link cell whose
+  blue font is written as a colour other than a link colour (for example an
+  `rgb` blue set directly instead of the Hyperlink cell style) can give a false
+  T3, and so can a part of a link in the link colour when the cell's own font
+  has the default colour. When a colour part cannot be read, the file is still
+  classified, with no colour detected for the affected sheet (or for the whole
+  file when the workbook, relationships or styles part is unreadable; without
+  the shared strings, only the colour on a part of a shared text is not
+  detected), so such a table can be T1 or T2.
 - Also accepted: a sheet target that holds `..` is not normalised, so a visible
   sheet with such a target normally cannot be read and the file is reported as
   unreadable.

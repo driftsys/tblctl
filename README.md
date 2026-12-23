@@ -141,12 +141,14 @@ the reason `colour`. Meaningful colour is fills and font colours that are not
 header-only, whole-column or alternating bands of whole rows (bands are counted
 only from 4 data rows), and any conditional format on data cells. With one data
 row, any data cell whose colour differs from the colour of the default cell
-style is meaningful. Colour is not detected when it is set on part of a cell's
-text (rich text), when it comes from a number format such as `[Red]0`, or when
-it alternates exactly from row to row in every column, which looks like bands.
-Bands that leave out a used column, and equal colours that the file writes in
-different ways, can make a table T3 although the colour has no meaning. Colour
-is not detected in XLS, XLSB, ODS or DOCX.
+style is meaningful. Colour on a part of the text of a data cell (rich text) is
+meaningful, unless it is automatic, the colour of the default font or the colour
+of the cell's own font. Colour is not detected when it comes from a number
+format such as `[Red]0`, or when the colour of whole cells alternates exactly
+from row to row in every column, which looks like bands. Bands that leave out a
+used column, and equal colours that the file writes in different ways, can make
+a table T3 although the colour has no meaning. Colour is not detected in XLS,
+XLSB, ODS or DOCX.
 
 On a terminal, `PASS` is green, `FAIL` red, `REVIEW` yellow, and the `classify`
 rule is dim (T0), green (T1, T2) or yellow (T3). Set `NO_COLOR` to a non-empty

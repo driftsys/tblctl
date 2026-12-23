@@ -1650,7 +1650,7 @@ fn a_fill_on_a_one_row_xlsm_table_is_t3() {
 }
 
 #[test]
-fn charts_shapes_and_rich_text_colour_are_not_detected() {
+fn charts_and_shapes_are_not_detected() {
     let d = tempfile::tempdir().unwrap();
     let chart = d.path().join("chart.xlsx");
     xlsx(&chart, &[("S", rows(2))], |wb| {
@@ -1668,18 +1668,38 @@ fn charts_shapes_and_rich_text_colour_are_not_detected() {
             .insert_shape(5, 5, &Shape::textbox().set_text("note"))
             .unwrap();
     });
-    let rich = d.path().join("rich.xlsx");
-    xlsx(&rich, &[("S", rows(2))], |wb| {
-        let plain = Format::new();
-        let red = Format::new().set_font_color(0xFF0000);
-        wb.worksheet_from_index(0)
-            .unwrap()
-            .write_rich_string(1, 1, &[(&plain, "item "), (&red, "0")])
-            .unwrap();
-    });
-    for file in [chart, shape, rich] {
+    for file in [chart, shape] {
         let (rule, reasons) = classify_one(&file);
         assert_eq!(rule, "t1", "{file:?}: {reasons:?}");
+    }
+}
+
+/// `rust_xlsxwriter` gives a run without a colour the colour of the default
+/// font, as Excel does.
+#[test]
+fn colour_on_a_part_of_a_text_is_t3() {
+    let d = tempfile::tempdir().unwrap();
+    let file = d.path().join("rich.xlsx");
+    let plain = Format::new();
+    let red = Format::new().set_font_color(0xFF0000);
+    let bold = Format::new().set_bold();
+    for (count, row, first, last, rule) in [
+        (2, 1, &plain, &red, "t3"),
+        (2, 1, &plain, &bold, "t1"),
+        (2, 0, &plain, &red, "t1"),
+        // One data row, and a text that is one coloured part.
+        (1, 1, &plain, &red, "t3"),
+        (2, 1, &red, &red, "t3"),
+    ] {
+        xlsx(&file, &[("S", rows(count))], |wb| {
+            wb.worksheet_from_index(0)
+                .unwrap()
+                .write_rich_string(row, 1, &[(first, "item "), (last, "0")])
+                .unwrap();
+        });
+        let (found, reasons) = classify_one(&file);
+        assert_eq!(found, rule, "row {row}: {reasons:?}");
+        assert_eq!(reasons == ["colour"], rule == "t3", "{reasons:?}");
     }
 }
 

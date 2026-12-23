@@ -18,9 +18,8 @@ use std::path::Path;
 /// `indexed`, `auto`), for example `rgb=FFFF0000` or `theme=4 tint=0.4`. A
 /// fill whose `patternType` is not `none` and that has no `fgColor` is written
 /// as the sentinel `default`. A gradient fill is `gradient` and the colours of
-/// its stops. `auto` only reaches the fill string: a font
-/// `color` with `auto="1"` becomes `None`. Values are compared as strings and
-/// no theme is resolved.
+/// its stops. An automatic font colour is `None`.
+/// Values are compared as strings and no theme is resolved.
 pub type Colour = (Option<String>, Option<String>);
 
 /// Returns `true` when the data cells carry colour that is not decoration.
@@ -89,6 +88,8 @@ pub struct SheetColour {
     conditional: Vec<Area>,
     /// Ranges of the sheet's `<hyperlink>` elements.
     hyperlinks: Vec<Area>,
+    /// Cell and font colour of the coloured parts of a text (rich text).
+    runs: Vec<(u32, u32, String)>,
 }
 
 impl SheetColour {
@@ -149,7 +150,8 @@ impl SheetColour {
     /// Returns `true` when the data cells carry meaningful colour. `start`
     /// and `end` are the zero-based (row, col) corners of the used range;
     /// row `start.0` is the header. Colour is meaningful when a
-    /// conditional-format range overlaps a data cell or `varies` is true.
+    /// conditional-format range overlaps a data cell, a part of the text of a
+    /// data cell has its own colour, or `varies` is true.
     /// Cells with the colour of style 0 are treated as uncoloured, and so is
     /// the link font colour of a link cell (see `data_colour`).
     pub fn meaningful(&self, start: (u32, u32), end: (u32, u32)) -> bool {
@@ -161,6 +163,18 @@ impl SheetColour {
             r0 <= end.0 && r1 >= first_row && c0 <= end.1 && c1 >= start.1
         });
         if overlaps {
+            return true;
+        }
+        // A part of a text can repeat the colour of the default font or of its
+        // cell. Any other colour marks that part.
+        let marked = self.runs.iter().any(|(row, col, colour)| {
+            let same = |style| self.colour_of(style).1.as_ref() == Some(colour);
+            (first_row..=end.0).contains(row)
+                && (start.1..=end.1).contains(col)
+                && !same(0)
+                && !same(self.cell_style(*row, *col))
+        });
+        if marked {
             return true;
         }
         // The colour of style 0 is the workbook default (writers such as
@@ -212,11 +226,55 @@ fn colour_text(e: &BytesStart) -> String {
         .join(" ")
 }
 
+/// The colour of a font `color` element, `None` for the automatic colour.
+fn font_colour(e: &BytesStart) -> Option<String> {
+    (!matches!(attr(e, "auto").as_deref(), Some("1" | "true"))).then(|| colour_text(e))
+}
+
+/// Reads `xl/sharedStrings.xml` into the font colours of the runs of each
+/// string, each colour once.
+fn shared_runs(xml: &str) -> Result<Vec<Vec<String>>> {
+    let mut out: Vec<Vec<String>> = Vec::new();
+    // Only a run with properties (`rPr`) can have a colour.
+    if !xml.contains("rPr") {
+        return Ok(out);
+    }
+    let mut reader = Reader::from_str(xml);
+    loop {
+        match reader.read_event()? {
+            Event::Eof => return Ok(out),
+            Event::Start(e) | Event::Empty(e) => match e.local_name().as_ref() {
+                "si" => out.push(Vec::new()),
+                "color" => {
+                    if let (Some(last), Some(colour)) = (out.last_mut(), font_colour(&e)) {
+                        if !last.contains(&colour) {
+                            last.push(colour);
+                        }
+                    }
+                }
+                _ => {}
+            },
+            _ => {}
+        }
+    }
+}
+
+/// Reads a part of the package as text, `None` when it does not exist.
+///
+/// The part is the one that `calamine` reads: the last whose name, with `/`
+/// for `\`, is `name` without regard to case, else the one named exactly
+/// `name`.
 fn zip_text<R: std::io::Read + std::io::Seek>(
     zip: &mut zip::ZipArchive<R>,
     name: &str,
 ) -> Result<Option<String>> {
-    match zip.by_name(name) {
+    let found = zip
+        .file_names()
+        .filter_map(|n| n.ok())
+        .filter(|n| n.replace('\\', "/").eq_ignore_ascii_case(name))
+        .last()
+        .map_or_else(|| name.to_string(), |n| n.into_owned());
+    match zip.by_name(&found) {
         Ok(mut f) => {
             let mut xml = String::new();
             f.read_to_string(&mut xml)
@@ -265,10 +323,8 @@ fn styles(xml: &str) -> Result<Styles> {
                     filled = false;
                 }
                 "color" if section == Section::Fonts => {
-                    if attr(&e, "auto").as_deref() != Some("1") {
-                        if let Some(last) = fonts.last_mut() {
-                            *last = Some(colour_text(&e));
-                        }
+                    if let (Some(last), Some(colour)) = (fonts.last_mut(), font_colour(&e)) {
+                        *last = Some(colour);
                     }
                 }
                 "patternFill" if section == Section::Fills => {
@@ -389,7 +445,7 @@ fn parse_sqref(sqref: &str) -> Vec<Area> {
         .collect()
 }
 
-fn sheet_colour(xml: &str, styles: &Styles) -> Result<SheetColour> {
+fn sheet_colour(xml: &str, styles: &Styles, strings: &[Vec<String>]) -> Result<SheetColour> {
     let mut reader = Reader::from_str(xml);
     let mut out = SheetColour {
         styles: styles.clone(),
@@ -398,11 +454,15 @@ fn sheet_colour(xml: &str, styles: &Styles) -> Result<SheetColour> {
         cols: Vec::new(),
         conditional: Vec::new(),
         hyperlinks: Vec::new(),
+        runs: Vec::new(),
     };
     // Position of the next row or cell without `r`, numbered as `calamine`
     // numbers it, so that colour and text land on the same cell.
     let (mut row, mut col) = (0u32, 0u32);
     let mut conditional = false;
+    // The current cell, whether its value is the index of a shared string, and
+    // whether the reader is inside its inline string.
+    let (mut cell, mut shared, mut inline) = ((0, 0), false, false);
     loop {
         let event = reader.read_event()?;
         let empty = matches!(event, Event::Empty(_));
@@ -440,7 +500,25 @@ fn sheet_colour(xml: &str, styles: &Styles) -> Result<SheetColour> {
                             _ => (row, col),
                         };
                         out.cells.insert((r, c), num("s").unwrap_or(0) as usize);
+                        cell = (r, c);
+                        shared = attr(&e, "t").as_deref() == Some("s");
                         col = c.saturating_add(1);
+                    }
+                    "v" if shared && !empty && !strings.is_empty() => {
+                        let index = reader.read_text(e.name())?.trim().parse::<usize>();
+                        for colour in index
+                            .ok()
+                            .and_then(|i| strings.get(i))
+                            .into_iter()
+                            .flatten()
+                        {
+                            out.runs.push((cell.0, cell.1, colour.clone()));
+                        }
+                    }
+                    "is" => inline = !empty,
+                    "color" if inline => {
+                        out.runs
+                            .extend(font_colour(&e).map(|c| (cell.0, cell.1, c)));
                     }
                     "conditionalFormatting" => {
                         conditional = !empty;
@@ -466,6 +544,7 @@ fn sheet_colour(xml: &str, styles: &Styles) -> Result<SheetColour> {
             Event::End(e) => match e.local_name().as_ref() {
                 "row" => row = row.saturating_add(1),
                 "conditionalFormatting" => conditional = false,
+                "is" => inline = false,
                 _ => {}
             },
             _ => {}
@@ -483,16 +562,19 @@ fn part_path(target: &str) -> String {
 }
 
 /// Colour facts of each sheet of an XLSX or XLSM file, keyed by sheet name,
-/// read from the styles part, the workbook and the sheet parts.
+/// read from the styles part, the shared strings, the workbook and the sheet
+/// parts.
 ///
 /// Colour is extra information: a part that is missing or cannot be parsed
 /// never makes the file unreadable. The map is empty when the zip cannot be
 /// opened, when the styles part exists but cannot be read or parsed, or when
 /// the workbook or relationships part is missing, unreadable or not
 /// parseable. A missing styles part is not an error: reading continues with
-/// no styles, and conditional formats are still read. A sheet whose relationship
-/// is missing, whose part is missing or cannot be read as text, or whose XML
-/// cannot be parsed has no entry; the other sheets are still read.
+/// no styles, and conditional formats are still read. Without readable shared
+/// strings, only the colour of a part of a shared text is not seen. A sheet
+/// whose relationship is missing, whose part is missing or cannot be read as
+/// text, or whose XML cannot be parsed has no entry; the other sheets are still
+/// read.
 pub fn xlsx_meaningful(path: &Path) -> HashMap<String, SheetColour> {
     try_xlsx_meaningful(path).unwrap_or_default()
 }
@@ -502,6 +584,10 @@ fn try_xlsx_meaningful(path: &Path) -> Result<HashMap<String, SheetColour>> {
     let styles = match zip_text(&mut zip, "xl/styles.xml")? {
         Some(xml) => self::styles(&xml).context("xl/styles.xml")?,
         None => Styles::default(),
+    };
+    let strings = match zip_text(&mut zip, "xl/sharedStrings.xml") {
+        Ok(Some(xml)) => shared_runs(&xml).unwrap_or_default(),
+        _ => Vec::new(),
     };
     let workbook = zip_text(&mut zip, "xl/workbook.xml")?.context("no xl/workbook.xml")?;
     let rels = zip_text(&mut zip, "xl/_rels/workbook.xml.rels")?
@@ -543,7 +629,7 @@ fn try_xlsx_meaningful(path: &Path) -> Result<HashMap<String, SheetColour>> {
         let Ok(Some(xml)) = zip_text(&mut zip, part) else {
             continue;
         };
-        if let Ok(colour) = sheet_colour(&xml, &styles) {
+        if let Ok(colour) = sheet_colour(&xml, &styles, &strings) {
             out.insert(name, colour);
         }
     }
@@ -1069,6 +1155,291 @@ mod tests {
         xlsx_meaningful(f.path()).remove("S").unwrap()
     }
 
+    /// Reads a sheet with the shared strings part `name`. Style 0 has the font
+    /// colour `theme="1"`, and style 1 `theme="10"`.
+    fn read_strings(name: &str, strings: &[u8], sheet_xml: &str) -> SheetColour {
+        let styles = r#"<styleSheet><fonts><font><color theme="1"/></font>
+            <font><color theme="10"/></font></fonts><fills><fill/></fills>
+            <cellXfs><xf fontId="0" fillId="0"/><xf fontId="1" fillId="0"/></cellXfs></styleSheet>"#;
+        let f = zip_xlsx_bytes(&[
+            ("xl/workbook.xml", WORKBOOK.as_bytes()),
+            ("xl/_rels/workbook.xml.rels", RELS.as_bytes()),
+            ("xl/styles.xml", styles.as_bytes()),
+            (name, strings),
+            ("xl/worksheets/sheet1.xml", sheet_xml.as_bytes()),
+        ]);
+        xlsx_meaningful(f.path()).remove("S").unwrap()
+    }
+
+    fn read_with_strings(strings: &str, sheet_xml: &str) -> bool {
+        read_strings("xl/sharedStrings.xml", strings.as_bytes(), sheet_xml).meaningful(START, END)
+    }
+
+    /// Two runs: one without properties, one with `colour`.
+    fn runs(colour: &str) -> String {
+        format!("<r><t>a</t></r><r><rPr><b/>{colour}</rPr><t>b</t></r>")
+    }
+
+    #[test]
+    fn a_run_with_its_own_colour_is_meaningful() {
+        for (colour, style, meaningful) in [
+            (r#"<color rgb="FFFF0000"/>"#, 0, true),
+            (r#"<color rgb="FFFF0000"/>"#, 1, true),
+            // The colour of the default font, no colour, and automatic.
+            (r#"<color theme="1"/>"#, 0, false),
+            (r#"<color theme="1"/>"#, 1, false),
+            ("", 0, false),
+            (r#"<color auto="1"/>"#, 0, false),
+            (r#"<color auto="true"/>"#, 0, false),
+            // The default colour with a tint.
+            (r#"<color theme="1" tint="0.5"/>"#, 0, true),
+            // The colour of the cell's own font.
+            (r#"<color theme="10"/>"#, 1, false),
+            (r#"<color theme="10"/>"#, 0, true),
+        ] {
+            // Column B has one style, so only the run can be meaningful.
+            let cells = |b3: &str| {
+                let row = |r: u32, b: &str| format!(r#"<row r="{r}">{b}</row>"#);
+                let plain = |r: u32| row(r, &format!(r#"<c r="B{r}" s="{style}"><v>1</v></c>"#));
+                sheet(&format!(
+                    "<sheetData>{}{}{}{}</sheetData>",
+                    plain(2),
+                    row(3, b3),
+                    plain(4),
+                    plain(5)
+                ))
+            };
+            let runs = runs(colour);
+            let strings = format!("<sst><si><t>x</t></si><si/><si>{runs}</si></sst>");
+            let shared = cells(&format!(r#"<c r="B3" s="{style}" t="s"><v>2</v></c>"#));
+            let inline = cells(&format!(
+                r#"<c r="B3" s="{style}" t="inlineStr"><is>{runs}</is></c>"#
+            ));
+            // The number 2 is not a reference to string 2, and string 0 has no runs.
+            let number = cells(&format!(r#"<c r="B3" s="{style}"><v>2</v></c>"#));
+            let other = cells(&format!(r#"<c r="B3" s="{style}" t="s"><v>0</v></c>"#));
+            assert_eq!(
+                read_with_strings(&strings, &shared),
+                meaningful,
+                "{colour} {style}"
+            );
+            assert_eq!(
+                read_with_strings("<sst/>", &inline),
+                meaningful,
+                "{colour} {style}"
+            );
+            assert!(!read_with_strings(&strings, &number));
+            assert!(!read_with_strings(&strings, &other));
+        }
+    }
+
+    /// Data rows are 2 to 5 and columns are A to C.
+    #[test]
+    fn a_coloured_run_outside_the_data_cells_is_not_meaningful() {
+        let is = format!("<is>{}</is>", runs(r#"<color rgb="FFFF0000"/>"#));
+        for (cell, meaningful) in [("A1", false), ("D3", false), ("A6", false), ("C5", true)] {
+            let row = &cell[1..];
+            let xml = sheet(&format!(
+                r#"<sheetData><row r="{row}"><c r="{cell}" t="inlineStr">{is}</c></row></sheetData>"#
+            ));
+            assert_eq!(read_with_strings("<sst/>", &xml), meaningful, "{cell}");
+        }
+    }
+
+    /// The colours of a tab or of a sparkline are not in a text.
+    #[test]
+    fn a_colour_element_outside_a_text_is_ignored() {
+        let xml = sheet(
+            r#"<sheetData><row r="2"><c r="A2" t="inlineStr"><is><t>a</t></is></c>
+            <c r="B2"><v>1</v></c></row></sheetData><x><color rgb="FFFF0000"/></x>"#,
+        );
+        assert!(!read_with_strings("<sst/>", &xml));
+    }
+
+    /// An empty `<is/>` holds no text.
+    #[test]
+    fn a_colour_element_after_an_empty_text_is_ignored() {
+        let xml = sheet(
+            r#"<sheetData><row r="2"><c r="A2" t="inlineStr"><is/></c></row></sheetData>
+            <x><color rgb="FFFF0000"/></x>"#,
+        );
+        assert!(!read_with_strings("<sst/>", &xml));
+    }
+
+    #[test]
+    fn every_run_of_a_text_counts() {
+        let run = |colour: &str| format!("<r><rPr><color {colour}/></rPr><t>a</t></r>");
+        let (plain, red) = (run(r#"theme="1""#), run(r#"rgb="FFFF0000""#));
+        for text in [format!("{plain}{red}"), format!("{red}{plain}")] {
+            let cell = |attrs: &str, body: &str| {
+                sheet(&format!(
+                    r#"<sheetData><row r="2"><c r="A2" {attrs}>{body}</c></row></sheetData>"#
+                ))
+            };
+            let shared = cell(r#"t="s""#, "<v>0</v>");
+            assert!(read_with_strings(
+                &format!("<sst><si>{text}</si></sst>"),
+                &shared
+            ));
+            let inline = cell(r#"t="inlineStr""#, &format!("<is>{text}</is>"));
+            assert!(read_with_strings("<sst/>", &inline));
+        }
+    }
+
+    /// One string with a red run, used by cell B3.
+    fn red_b3() -> (String, String) {
+        let red = runs(r#"<color rgb="FFFF0000"/>"#);
+        let b3 = r#"<sheetData><row r="3"><c r="B3" t="s"><v>0</v></c></row></sheetData>"#;
+        (format!("<sst><si>{red}</si></sst>"), sheet(b3))
+    }
+
+    #[test]
+    fn a_run_is_compared_with_the_bounds_of_the_used_range() {
+        let (strings, xml) = red_b3();
+        let facts = read_strings("xl/sharedStrings.xml", strings.as_bytes(), &xml);
+        // B3 is a data cell, the header, and left of the used range.
+        assert!(facts.meaningful((1, 1), (4, 2)));
+        assert!(!facts.meaningful((2, 1), (4, 2)));
+        assert!(!facts.meaningful((1, 2), (4, 3)));
+    }
+
+    /// A partly bold link repeats the link colour of its cell in each run.
+    #[test]
+    fn a_run_in_the_colour_of_its_link_cell_is_not_meaningful() {
+        let is = runs(r#"<color theme="10"/>"#);
+        let xml = sheet(&format!(
+            r#"<sheetData><row r="3"><c r="B3" s="1" t="inlineStr"><is>{is}</is></c></row>
+            </sheetData><hyperlinks><hyperlink ref="B3"/></hyperlinks>"#
+        ));
+        assert!(!read_with_strings("<sst/>", &xml));
+    }
+
+    /// The number 0 in B3 is not a reference to string 0.
+    #[test]
+    fn a_number_after_a_shared_string_is_not_a_reference() {
+        let (strings, _) = red_b3();
+        let xml = sheet(
+            r#"<sheetData><row r="1"><c r="A1" t="s"><v>0</v></c></row>
+            <row r="3"><c r="B3"><v>0</v></c></row></sheetData>"#,
+        );
+        assert!(!read_with_strings(&strings, &xml));
+    }
+
+    #[test]
+    fn a_run_in_a_cell_without_a_reference_is_placed_by_position() {
+        let (strings, _) = red_b3();
+        let red = r#"<row><c t="s"><v>0</v></c></row>"#;
+        let empty = "<row><c/></row>";
+        let first = sheet(&format!("<sheetData>{red}{empty}</sheetData>"));
+        let second = sheet(&format!("<sheetData>{empty}{red}</sheetData>"));
+        assert!(!read_with_strings(&strings, &first));
+        assert!(read_with_strings(&strings, &second));
+        // The fourth cell of a row is right of the used range.
+        let fourth = r#"<row/><row><c/><c/><c/><c t="s"><v>0</v></c></row>"#;
+        let fourth = sheet(&format!("<sheetData>{fourth}</sheetData>"));
+        assert!(!read_with_strings(&strings, &fourth));
+    }
+
+    #[test]
+    fn shared_strings_can_have_a_namespace_prefix() {
+        let (strings, xml) = red_b3();
+        let prefixed = strings
+            .replace("</", "</x:")
+            .replace('<', "<x:")
+            .replace("<x:/x:", "</x:");
+        assert!(read_with_strings(&prefixed, &xml), "{prefixed}");
+    }
+
+    /// The rules are those of `calamine`, so that text and colour come from the
+    /// same part.
+    #[test]
+    fn parts_are_found_as_calamine_finds_them() {
+        let (strings, xml) = red_b3();
+        let target = |t: &str| RELS.replace("worksheets/sheet1.xml", t);
+        let meaningful = |rels: &str, change: fn(&str) -> String, sheet_name: &str| {
+            let parts = [
+                ("xl/workbook.xml", WORKBOOK),
+                ("xl/_rels/workbook.xml.rels", rels),
+                ("xl/styles.xml", STYLES),
+                ("xl/sharedStrings.xml", &strings),
+                (sheet_name, &xml),
+            ]
+            .map(|(name, body)| (change(name), body));
+            let parts = parts.each_ref().map(|(n, b)| (n.as_str(), *b));
+            let facts = xlsx_meaningful(zip_xlsx(&parts).path());
+            facts.get("S").is_some_and(|f| f.meaningful(START, END))
+        };
+        let same = |n: &str| n.to_string();
+        let part = "xl/worksheets/sheet1.xml";
+        assert!(meaningful(RELS, same, part));
+        assert!(meaningful(RELS, |n| n.to_uppercase(), part));
+        assert!(meaningful(RELS, |n| n.replace('/', "\\"), part));
+        // A target with a backslash names only the part with that exact name.
+        let back = target(r"/xl\worksheets\sheet1.xml");
+        assert!(meaningful(&back, same, r"xl\worksheets\sheet1.xml"));
+        assert!(!meaningful(&back, same, part));
+        // A part in another folder is not the part.
+        assert!(!meaningful(RELS, same, "x/xl/worksheets/sheet1.xml"));
+    }
+
+    #[test]
+    fn the_last_of_two_parts_with_the_same_name_counts() {
+        let (red, xml) = red_b3();
+        let plain = "<sst><si><t>a</t></si></sst>";
+        let (lower, upper) = ("xl/sharedStrings.xml", "xl/SharedStrings.xml");
+        for (first, second, meaningful) in [
+            ((upper, plain), (lower, red.as_str()), true),
+            ((lower, red.as_str()), (upper, plain), false),
+        ] {
+            let f = zip_xlsx(&[
+                ("xl/workbook.xml", WORKBOOK),
+                ("xl/_rels/workbook.xml.rels", RELS),
+                first,
+                second,
+                ("xl/worksheets/sheet1.xml", &xml),
+            ]);
+            let facts = xlsx_meaningful(f.path()).remove("S").unwrap();
+            assert_eq!(facts.meaningful(START, END), meaningful);
+        }
+    }
+
+    /// The rules for columns and row bands are for the colour of whole cells.
+    #[test]
+    fn runs_in_every_row_or_in_every_other_row_are_meaningful() {
+        let (strings, _) = red_b3();
+        for step in [1, 2] {
+            let rows: String = (2..=5)
+                .step_by(step)
+                .map(|r| {
+                    let cells = ["A", "B", "C"]
+                        .map(|c| format!(r#"<c r="{c}{r}" t="s"><v>0</v></c>"#))
+                        .concat();
+                    format!(r#"<row r="{r}">{cells}</row>"#)
+                })
+                .collect();
+            let xml = sheet(&format!("<sheetData>{rows}</sheetData>"));
+            assert!(read_with_strings(&strings, &xml), "step {step}");
+        }
+    }
+
+    /// The first part cannot be parsed, the second is not text.
+    #[test]
+    fn unreadable_shared_strings_keep_the_other_colours() {
+        let xml = sheet(&plain_rows(&[("B3", 1)]));
+        for strings in [&b"<sst><si><rPr></sst>"[..], &[0xff, 0xfe, 0xfd]] {
+            assert!(read_strings("xl/sharedStrings.xml", strings, &xml).meaningful(START, END));
+        }
+    }
+
+    /// A text can repeat a colour many times, and many cells can use the text.
+    #[test]
+    fn a_repeated_colour_is_kept_once() {
+        let run = |c: &str| format!("<r><rPr><color {c}/></rPr><t>a</t></r>");
+        let (a, b) = (run(r#"theme="1""#), run(r#"theme="1" tint="0.5""#));
+        let found = shared_runs(&format!("<sst><si>{a}{b}{a}{b}</si></sst>")).unwrap();
+        assert_eq!(found, [["theme=1", "theme=1 tint=0.5"]]);
+    }
+
     #[test]
     fn different_theme_colours_without_tint_differ() {
         let fgs = [r#"theme="4""#, r#"theme="5""#];
@@ -1350,11 +1721,12 @@ mod tests {
     #[test]
     fn automatic_font_colour_is_no_colour() {
         let styles = r#"<styleSheet>
-            <fonts><font/><font><color auto="1"/></font></fonts>
-            <fills><fill/></fills>
-            <cellXfs><xf fontId="0" fillId="0"/><xf fontId="1" fillId="0"/></cellXfs>
-            </styleSheet>"#;
-        assert_eq!(read_with_styles(styles, &sheet("")).colour_of(1), none());
+            <fonts><font/><font><color auto="1"/></font>
+            <font><color auto="true"/></font></fonts><fills><fill/></fills>
+            <cellXfs><xf fontId="0" fillId="0"/><xf fontId="1" fillId="0"/>
+            <xf fontId="2" fillId="0"/></cellXfs></styleSheet>"#;
+        let facts = read_with_styles(styles, &sheet(""));
+        assert_eq!([facts.colour_of(1), facts.colour_of(2)], [none(), none()]);
     }
 
     #[test]
