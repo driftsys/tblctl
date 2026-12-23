@@ -1,10 +1,10 @@
 //! Decides whether cell colour carries meaning.
 //!
 //! With 4 or more data rows, colour is decorative when every data cell's
-//! colour depends only on its column and the parity of its row (column
-//! colours and row bands). With 2 or 3 data rows, cells are compared by column
-//! only. With 1 data row, any data cell whose colour differs from the colour
-//! of style 0 is meaningful.
+//! colour depends only on its column and the parity of its row, and the two
+//! parities differ in every column (row bands) or in none (column colours).
+//! With 2 or 3 data rows, cells are compared by column only. With 1 data row,
+//! any data cell whose colour differs from the colour of style 0 is meaningful.
 
 use anyhow::{Context, Result};
 use quick_xml::events::{BytesStart, Event};
@@ -17,7 +17,8 @@ use std::path::Path;
 /// file: every attribute that identifies it (`rgb`, `theme`, `tint`,
 /// `indexed`, `auto`), for example `rgb=FFFF0000` or `theme=4 tint=0.4`. A
 /// fill whose `patternType` is not `none` and that has no `fgColor` is written
-/// as the sentinel `default`. `auto` only reaches the fill string: a font
+/// as the sentinel `default`. A gradient fill is `gradient` and the colours of
+/// its stops. `auto` only reaches the fill string: a font
 /// `color` with `auto="1"` becomes `None`. Values are compared as strings and
 /// no theme is resolved.
 pub type Colour = (Option<String>, Option<String>);
@@ -26,11 +27,11 @@ pub type Colour = (Option<String>, Option<String>);
 /// Each item is (row, col, colour).
 ///
 /// With 4 or more data rows, colour is decorative when it depends only on the
-/// column and the parity of the row, so two cells with the same column and
-/// the same row parity but different colours make it meaningful. With fewer
-/// than 4 data rows, row parity is not evidence of banding, so cells are
-/// compared by column only. With exactly 1 data row, any coloured cell makes
-/// it meaningful.
+/// column and the parity of the row, and the two parities differ in every
+/// column or in none. A row band covers the whole row, so colour that
+/// alternates in some columns only is meaningful. With fewer than 4 data rows,
+/// row parity is not evidence of banding, so cells are compared by column
+/// only. With exactly 1 data row, any coloured cell makes it meaningful.
 pub fn varies(cells: &[(u32, u32, Colour)]) -> bool {
     let mut rows: Vec<u32> = cells.iter().map(|(row, _, _)| *row).collect();
     rows.sort_unstable();
@@ -50,7 +51,8 @@ pub fn varies(cells: &[(u32, u32, Colour)]) -> bool {
             }
         }
     }
-    false
+    let differs = |(col, _): &(u32, u32)| seen.get(&(*col, 0)) != seen.get(&(*col, 1));
+    banded && seen.keys().any(differs) && !seen.keys().all(differs)
 }
 
 /// Rectangle of zero-based cells: (first row, first col, last row, last col).
@@ -275,6 +277,18 @@ fn styles(xml: &str) -> Result<Styles> {
                         if let Some(last) = fills.last_mut() {
                             *last = Some("default".to_string());
                         }
+                    }
+                }
+                "gradientFill" if section == Section::Fills => {
+                    if let Some(last) = fills.last_mut() {
+                        *last = Some("gradient".to_string());
+                    }
+                }
+                // In a fill, only a gradient stop has a `color` element.
+                "color" if section == Section::Fills => {
+                    if let Some(Some(last)) = fills.last_mut() {
+                        last.push(' ');
+                        last.push_str(&colour_text(&e));
                     }
                 }
                 "fgColor" if section == Section::Fills && filled => {
@@ -575,6 +589,40 @@ mod tests {
         assert!(!varies(&cells));
     }
 
+    /// A band covers the whole row. A status column can alternate by chance,
+    /// in its fill or in its font, also beside a column with one colour.
+    #[test]
+    fn colour_that_alternates_in_some_columns_only_is_meaningful() {
+        let font = (None, Some("FFFF0000".to_string()));
+        for (columns, on, beside) in [
+            (&[1][..], red(), none()),
+            (&[0, 2], red(), none()),
+            (&[1], font, none()),
+            (&[1], none(), red()),
+        ] {
+            let cells = grid(|row, col| {
+                if columns.contains(&col) && row % 2 == 0 {
+                    on.clone()
+                } else {
+                    beside.clone()
+                }
+            });
+            assert!(varies(&cells), "{columns:?} {on:?} {beside:?}");
+        }
+    }
+
+    /// The limit of the rule: every column alternates here.
+    #[test]
+    fn a_status_column_in_a_table_with_row_bands_is_not_seen() {
+        let green = (Some("FF00FF00".to_string()), None);
+        let cells = grid(|row, col| match (row % 2, col) {
+            (0, _) => red(),
+            (_, 1) => green.clone(),
+            _ => none(),
+        });
+        assert!(!varies(&cells));
+    }
+
     #[test]
     fn bands_plus_column_colour_is_decorative() {
         let cells = grid(|row, col| {
@@ -718,6 +766,12 @@ mod tests {
         out
     }
 
+    /// The styles of the data cells B2 to B5.
+    fn column_b(styles: [u32; 4]) -> [(&'static str, u32); 4] {
+        let [b2, b3, b4, b5] = styles;
+        [("B2", b2), ("B3", b3), ("B4", b4), ("B5", b5)]
+    }
+
     const START: (u32, u32) = (0, 0);
     const END: (u32, u32) = (4, 2);
 
@@ -742,7 +796,7 @@ mod tests {
     #[test]
     fn missing_s_uses_style_zero() {
         // A2 is present without `s` inside a filled row: it is style 0, not
-        // the row style. Rows 2 and 4 share a parity.
+        // the row style.
         let body = r#"<sheetData><row r="1"><c r="A1"/></row>
             <row r="2" s="1" customFormat="1"><c r="A2"><v>1</v></c></row>
             <row r="3"><c r="A3" s="0"><v>1</v></c></row>
@@ -837,9 +891,9 @@ mod tests {
 
     #[test]
     fn tint_makes_a_different_colour() {
-        let diff = read(&sheet(&plain_rows(&[("B2", 4), ("B4", 5)])));
+        let diff = read(&sheet(&plain_rows(&column_b([4, 4, 5, 4]))));
         assert!(diff.meaningful(START, END));
-        let same = read(&sheet(&plain_rows(&[("B2", 4), ("B4", 4)])));
+        let same = read(&sheet(&plain_rows(&column_b([4; 4]))));
         assert!(!same.meaningful(START, END));
     }
 
@@ -1018,18 +1072,57 @@ mod tests {
     #[test]
     fn different_theme_colours_without_tint_differ() {
         let fgs = [r#"theme="4""#, r#"theme="5""#];
-        let diff = read_fills(&fgs, &sheet(&plain_rows(&[("B2", 1), ("B4", 2)])));
+        let diff = read_fills(&fgs, &sheet(&plain_rows(&column_b([1, 1, 2, 1]))));
         assert!(diff.meaningful(START, END));
-        let same = read_fills(&fgs, &sheet(&plain_rows(&[("B2", 1), ("B4", 1)])));
+        let same = read_fills(&fgs, &sheet(&plain_rows(&column_b([1; 4]))));
         assert!(!same.meaningful(START, END));
+    }
+
+    /// Each gradient is compared with the first one. The colours after the
+    /// fills belong to a border and to a conditional format.
+    #[test]
+    fn a_gradient_fill_is_known_by_the_colours_of_its_stops() {
+        let gradient = |degree: u32, first: &str, middle: &str, last: &str| {
+            format!(
+                r#"<fill><gradientFill degree="{degree}"><stop position="0"><color {first}/></stop>
+                <stop position="{middle}"><color {last}/></stop></gradientFill></fill>"#
+            )
+        };
+        let (white, black) = (r#"rgb="FFFFFFFF""#, r#"rgb="FF000000""#);
+        let theme = r#"theme="4" tint="0.4""#;
+        let cases = [
+            (gradient(90, white, "1", theme), false),
+            (gradient(90, black, "1", theme), true),
+            (gradient(90, white, "1", black), true),
+            (gradient(90, white, "1", r#"theme="5" tint="0.4""#), true),
+            (gradient(90, white, "1", r#"theme="4" tint="0.6""#), true),
+            (gradient(45, white, "1", theme), false),
+            (gradient(90, white, "0.5", theme), false),
+        ];
+        let fills: String = cases.iter().map(|(fill, _)| fill.as_str()).collect();
+        let xfs: String = (0..=cases.len())
+            .map(|i| format!(r#"<xf fontId="0" fillId="{i}"/>"#))
+            .collect();
+        let styles = format!(
+            r#"<styleSheet><fonts><font/></fonts><fills><fill/>{fills}</fills>
+            <borders><border><left><color rgb="FF123456"/></left></border></borders>
+            <cellXfs>{xfs}</cellXfs><dxfs><dxf>{}</dxf></dxfs></styleSheet>"#,
+            cases[1].0,
+        );
+        let meaningful =
+            |b| read_with_styles(&styles, &sheet(&plain_rows(&column_b(b)))).meaningful(START, END);
+        assert!(meaningful([0, 0, 1, 0]));
+        for (i, (fill, differs)) in cases.iter().enumerate() {
+            assert_eq!(meaningful([1, 1, i as u32 + 1, 1]), *differs, "{fill}");
+        }
     }
 
     #[test]
     fn different_indexed_colours_differ() {
         let fgs = [r#"indexed="10""#, r#"indexed="11""#];
-        let diff = read_fills(&fgs, &sheet(&plain_rows(&[("B2", 1), ("B4", 2)])));
+        let diff = read_fills(&fgs, &sheet(&plain_rows(&column_b([1, 1, 2, 1]))));
         assert!(diff.meaningful(START, END));
-        let same = read_fills(&fgs, &sheet(&plain_rows(&[("B2", 1), ("B4", 1)])));
+        let same = read_fills(&fgs, &sheet(&plain_rows(&column_b([1; 4]))));
         assert!(!same.meaningful(START, END));
     }
 

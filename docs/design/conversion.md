@@ -1,6 +1,6 @@
 # Design: `classify`, `import` and `export`
 
-As built. Code: `src/read.rs`, `src/rules.rs`, `src/write.rs`,
+As built. Code: `src/read.rs`, `src/colour.rs`, `src/rules.rs`, `src/write.rs`,
 `src/commands.rs`, `src/error.rs`, `src/output.rs`. Output format:
 [AD-0005](../decisions/0005-json-envelope-and-human-output.md).
 
@@ -32,19 +32,20 @@ cells, formulas, images, meaningful colour, number of visible sheets).
   reason `merged cells
   unknown (XLSB)` and is T3.
 - Colour is read for XLSX and XLSM only, by `src/colour.rs` with `zip` +
-  `quick-xml` from `xl/styles.xml`, the workbook relationships (to find each
-  sheet part) and the sheet parts. The colour of a data cell is (fill, font) as
-  written, without theme resolution. A row or cell without an `r` attribute
-  takes the next position, numbered as `calamine` numbers it. A `<c>` element
-  without `s` uses style 0. A cell with no `<c>` element uses the row `s` with
-  `customFormat`, else the column style, else style 0. A cell with the colour of
-  style 0 is uncoloured. A link cell (in a `<hyperlink>` range, or with a style
-  based on the built-in Hyperlink or Followed Hyperlink cell style) whose font
-  colour is a link colour (`theme` 10 or 11, or the font colour of those cell
-  styles) takes the font colour of style 0 and keeps its fill. The header is the
-  first row of the used range. The rule is
-  [AD-0006](../decisions/0006-meaningful-colour-rule.md). For XLS, XLSB, ODS and
-  DOCX colour is not detected.
+  `quick-xml` from `xl/styles.xml`, `xl/workbook.xml` (the sheet names), the
+  workbook relationships (to find each sheet part) and the sheet parts. The
+  colour of a data cell is (fill, font) as written, without theme resolution. A
+  gradient fill is the colours of its stops, without the angle and the
+  positions. A row or cell without an `r` attribute takes the next position,
+  numbered as `calamine` numbers it. A `<c>` element without `s` uses style 0. A
+  cell with no `<c>` element uses the row `s` with `customFormat`, else the
+  column style, else style 0. A cell with the colour of style 0 is uncoloured. A
+  link cell (in a `<hyperlink>` range, or with a style based on the built-in
+  Hyperlink or Followed Hyperlink cell style) whose font colour is a link colour
+  (`theme` 10 or 11, or the font colour of those cell styles) takes the font
+  colour of style 0 and keeps its fill. The header is the first row of the used
+  range. The rule is [AD-0006](../decisions/0006-meaningful-colour-rule.md). For
+  XLS, XLSB, ODS and DOCX colour is not detected.
 - Images are detected for XLSX and ODS, and for XLS as described below. In XLSX,
   only the pictures that `calamine` reports (`pictures_with_metadata`) count;
   charts and shapes are not detected as images. In ODS, a sheet holds an image
@@ -82,9 +83,9 @@ cells, formulas, images, meaningful colour, number of visible sheets).
 First match wins (`src/rules.rs`):
 
 1. **T0 skip** — every cell empty; the same content as an earlier table in the
-   same run (SHA-256 of the cells); or a header where one cell has the word
-   `date` and a different cell has the word `author`, `description` or
-   `modification` (whole words, any case).
+   same run (SHA-256 of the cells), unless this table has meaningful colour; or
+   a header where one cell has the word `date` and a different cell has the word
+   `author`, `description` or `modification` (whole words, any case).
 2. **T1 Markdown** — one visible sheet, no merged data cells, no images, no
    meaningful colour, and within `--max-rows`, `--max-cols` and `--max-cell`.
 3. **T2 CSV** — one visible sheet, no merged data cells, no images, no
@@ -101,7 +102,8 @@ Meaningful colour (XLSX and XLSM) is the T3 reason `colour`:
 - 1 data row: any coloured data cell.
 - 2 or 3 data rows: different colours within one column.
 - 4 or more data rows: any colour that is not a function of (column, row
-  parity). A highlighted total row counts.
+  parity), or that differs between the parities in some columns only. A
+  highlighted total row counts.
 - Any conditional format overlapping a data cell.
 
 Conditional formats are read in both forms: the `sqref` attribute, and the
@@ -110,8 +112,10 @@ that holds `..` is used as written, by `calamine` and by the colour reader, so a
 visible sheet with such a target normally cannot be read and the file is
 reported as unreadable.
 
-Limits of the colour reader: `gradientFill` and number-format colour (`[Red]`)
-are not detected; colours equal but encoded differently (`rgb` versus `theme`)
+Limits of the colour reader: number-format colour (`[Red]`) is not detected;
+colour that alternates exactly in every column is read as banding, also when one
+of the columns is a status column; a row band that leaves out a used column can
+give a false T3; colours equal but encoded differently (`rgb` versus `theme`)
 compare as different; colour set on part of a cell's text (rich text) is not
 detected, only the cell style's font colour is; a link cell whose blue font is
 not a link colour (an `rgb` blue set directly) can give a false T3.

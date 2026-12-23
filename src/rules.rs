@@ -136,7 +136,7 @@ fn content_hash(grid: &Grid) -> [u8; 32] {
 }
 
 /// Classifies every grid. `grids` is in input order; a duplicate is any
-/// table whose content equals an earlier table's content.
+/// table without meaningful colour whose text equals an earlier table's text.
 pub fn classify(grids: &[Grid], limits: &Limits) -> Vec<Verdict> {
     let mut seen: HashMap<[u8; 32], String> = HashMap::new();
     grids
@@ -149,13 +149,15 @@ pub fn classify(grids: &[Grid], limits: &Limits) -> Vec<Verdict> {
                 };
             }
             let hash = content_hash(g);
-            if let Some(first) = seen.get(&hash) {
+            // The hash covers the text only, so a duplicate can lose colour.
+            if let Some(first) = seen.get(&hash).filter(|_| !g.facts.colour) {
                 return Verdict {
                     rule: Rule::T0,
                     reasons: vec![format!("duplicate of {first}")],
                 };
             }
-            seen.insert(hash, format!("{}#{}", g.file, g.name));
+            seen.entry(hash)
+                .or_insert_with(|| format!("{}#{}", g.file, g.name));
             if is_revision_history(g) {
                 return Verdict {
                     rule: Rule::T0,
@@ -339,6 +341,34 @@ mod tests {
         b.name = "second".into();
         let v = classify(&[a, b], &LIMITS);
         assert_eq!(v[1].reasons, ["duplicate of f#first"]);
+    }
+
+    /// The text is equal, but the colour would be lost.
+    #[test]
+    fn a_table_with_colour_is_not_a_duplicate() {
+        let plain = grid(&[&["a"], &["1"]]);
+        let mut coloured = plain.clone();
+        coloured.facts.colour = true;
+        let rules = |grids: &[Grid]| -> Vec<Rule> {
+            classify(grids, &LIMITS).iter().map(|v| v.rule).collect()
+        };
+        assert_eq!(
+            rules(&[plain.clone(), coloured.clone()]),
+            [Rule::T1, Rule::T3]
+        );
+        assert_eq!(
+            rules(&[coloured.clone(), plain.clone()]),
+            [Rule::T3, Rule::T0]
+        );
+        assert_eq!(
+            rules(&[coloured.clone(), coloured.clone()]),
+            [Rule::T3, Rule::T3]
+        );
+        // A later duplicate names the first table.
+        let first = grid(&[&["a"], &["1"]]);
+        coloured.name = "coloured".into();
+        let v = classify(&[first.clone(), coloured, first], &LIMITS);
+        assert_eq!(v[2].reasons, ["duplicate of f#s"]);
     }
 
     #[test]
