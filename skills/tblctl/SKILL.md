@@ -18,9 +18,9 @@ XLSB, ODS and DOCX, and for cells with text in several colours, look at the
 source yourself before you use a Markdown table or a CSV file.
 
 **`import` writes a whole file. It does not insert into a page.** Give `--out` a
-new file, then edit the page. `import` refuses a page with other content, and
-`--force` deletes that content: do not use it on a page. An existing CSV file is
-replaced without a warning.
+new file, then edit the page. `import` refuses a page that holds more than one
+table or one link, and `--force` deletes its content: do not use it on a page.
+An existing CSV file is replaced without a warning.
 
 ## Steps
 

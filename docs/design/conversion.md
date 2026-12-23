@@ -145,7 +145,8 @@ not a link colour (an `rgb` blue set directly) can give a false T3.
 - `import` and `export` refuse an `--out` that is the input file.
 - `import` refuses an existing `.md` file with other content than one table or
   one link stub (`out_exists`), so that a page is not lost. `--force` replaces
-  it. An empty file, and an existing `.csv` file, are replaced.
+  it, but never the input file. An empty file, and an existing `.csv` file, are
+  replaced.
 - `import` and `export` write their status line
   (`T1  markdown a.xlsx#S  -> out.md`, `2 table(s) -> out.xlsx`) to stderr;
   stdout stays empty in text mode. With `--json`, no status line is written and

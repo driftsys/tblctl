@@ -130,23 +130,27 @@ pub fn link_stub(grid: &Grid, source: &Path, out: &Path) -> Result<String> {
     ))
 }
 
-/// Whether `text` is only a link stub, also after a formatter has wrapped it.
+/// Whether `text` is only one link stub, as `link_stub` writes it or as a
+/// formatter leaves it: wrapped, or without the `<>` around a path with spaces.
 pub fn is_link_stub(text: &str) -> bool {
-    if !text.starts_with('[') || text.lines().any(|l| l.trim().is_empty()) {
+    if text.lines().any(|l| l.trim().is_empty()) {
         return false;
     }
     let text = text.split_whitespace().collect::<Vec<_>>().join(" ");
-    let Some((label, target)) = text.split_once(" columns](") else {
+    let Some((label, target)) = text
+        .strip_prefix('[')
+        .and_then(|t| t.strip_suffix(')'))
+        .and_then(|t| t.split_once(" columns]("))
+    else {
         return false;
     };
-    let Some(target) = target.strip_suffix(')') else {
-        return false;
-    };
+    // An unescaped bracket ends the label, so other text can follow it.
+    let label = label.replace("\\[", "").replace("\\]", "");
     let one_target = match target.strip_prefix('<') {
         Some(t) => t.strip_suffix('>').is_some_and(|t| !t.contains(['<', '>'])),
-        None => !target.contains([' ', '(', ')']),
+        None => !target.contains(['(', ')', '<', '>']),
     };
-    label.contains(" rows × ") && one_target
+    label.contains(" rows × ") && !label.contains(['[', ']']) && one_target
 }
 
 fn absolute(p: &Path) -> Result<PathBuf> {

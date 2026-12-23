@@ -79,7 +79,7 @@ pub enum Command {
         /// Write Markdown tables without column alignment (one space per side)
         #[arg(long)]
         compact: bool,
-        /// Replace an existing Markdown page that has other content
+        /// Replace a Markdown file that holds more than one table or link
         #[arg(long)]
         force: bool,
         /// Emit JSON

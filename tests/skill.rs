@@ -104,7 +104,9 @@ fn commands_and_options_in_the_skill_exist() {
 fn import_keeps_an_existing_page() {
     let dir = project();
     let page = dir.path().join("docs/spec.md");
-    assert!(SKILL.contains("`import` refuses a page with other content"));
+    let skill = SKILL.split_whitespace().collect::<Vec<_>>().join(" ");
+    assert!(skill.contains("`import` refuses a page that holds more than one table"));
+    assert!(skill.contains("`--force` deletes its content"));
     std::fs::write(&page, "# Text to keep\n").unwrap();
     let import = "tblctl import att/limits.xlsx --out docs/spec.md";
     assert_eq!(run(dir.path(), import).0, 2);

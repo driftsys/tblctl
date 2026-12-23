@@ -280,11 +280,11 @@ fn import_table(
     Ok(imported)
 }
 
-/// Whether `out` is a file with content that `import` does not write.
+/// Whether `out` is a file that is not empty and not one table or link stub.
 fn has_other_content(out: &Path) -> bool {
     out.is_file()
         && !std::fs::read_to_string(out).is_ok_and(|text| {
-            let text = text.trim();
+            let text = text.trim_start_matches('\u{feff}').trim();
             text.is_empty() || write::is_link_stub(text) || crate::markdown::is_one_table(text)
         })
 }
