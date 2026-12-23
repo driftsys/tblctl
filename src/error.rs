@@ -28,6 +28,8 @@ pub enum Error {
     },
     /// `--out` is the input file.
     SameFile { file: String },
+    /// `--out` is a page with content that `import` did not write.
+    OutExists { file: String },
     /// The output file could not be written. `message` names the file.
     WriteFailed { file: String, message: String },
 }
@@ -42,6 +44,7 @@ impl Error {
             Error::NoSuchTable { .. } => "no_such_table",
             Error::WrongExtension { .. } => "wrong_extension",
             Error::SameFile { .. } => "same_file",
+            Error::OutExists { .. } => "out_exists",
             Error::WriteFailed { .. } => "write_failed",
         }
     }
@@ -55,6 +58,7 @@ impl Error {
             | Error::NoSuchTable { file, .. }
             | Error::WrongExtension { file, .. }
             | Error::SameFile { file }
+            | Error::OutExists { file }
             | Error::WriteFailed { file, .. } => file,
         }
     }
@@ -66,6 +70,9 @@ impl Error {
             }
             Error::WrongExtension { expected, .. } => {
                 Some(format!("use an --out path ending in .{expected}"))
+            }
+            Error::OutExists { .. } => {
+                Some("write to a new file, or replace the whole page with --force".into())
             }
             _ => None,
         }
@@ -114,6 +121,10 @@ impl std::fmt::Display for Error {
                 tables.join(", ")
             ),
             Error::SameFile { file } => write!(f, "{file}: --out is the input file"),
+            Error::OutExists { file } => write!(
+                f,
+                "{file}: the page has other content; write to a new file, or replace the whole page with --force"
+            ),
         }
     }
 }

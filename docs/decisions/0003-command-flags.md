@@ -32,6 +32,10 @@ to T3 already choose the output format for an imported table.
   and the `--out` extension is not checked.
 - `import --compact` writes a Markdown table without column padding (one space
   on each side of each cell, `---` delimiters). Without it, columns are aligned.
+- `import` does not replace a Markdown page with other content than one table or
+  one link stub. `import --force` does. Writing the same table again needs no
+  flag, because that is how a table is refreshed. A CSV file is replaced without
+  a flag: it holds only a table, so its content does not show who wrote it.
 
 `import` and `export` convert one file, so they take a single input.
 `import --sheet` selects one table when the input has several.

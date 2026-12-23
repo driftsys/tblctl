@@ -115,7 +115,7 @@ not a link colour (an `rgb` blue set directly) can give a false T3.
   set. With `--json` it prints the envelope of AD-0005 (schema
   `tblctl/classify/v1`, the objects of AD-0002 in `results`, summary
   `{tables, t0, t1, t2, t3}`). Exit 2 if a file cannot be read, otherwise 0.
-- `import <file> [--sheet NAME] [--as md|csv|link] [--compact] --out PATH [--json]`
+- `import <file> [--sheet NAME] [--as md|csv|link] [--compact] [--force] --out PATH [--json]`
   classifies the selected table and writes a Markdown table (T1), CSV (T2) or a
   one-line link stub (T3). `--as` writes the given format instead; the result
   keeps the computed rule and adds the reason `target forced by --as`. `--out`
@@ -143,6 +143,9 @@ not a link colour (an `rgb` blue set directly) can give a false T3.
   the number reads back as the same text, so `007` and `1.50` stay text. The
   creation time is fixed, so the same input gives a byte-identical file.
 - `import` and `export` refuse an `--out` that is the input file.
+- `import` refuses an existing `.md` file with other content than one table or
+  one link stub (`out_exists`), so that a page is not lost. `--force` replaces
+  it. An empty file, and an existing `.csv` file, are replaced.
 - `import` and `export` write their status line
   (`T1  markdown a.xlsx#S  -> out.md`, `2 table(s) -> out.xlsx`) to stderr;
   stdout stays empty in text mode. With `--json`, no status line is written and
@@ -156,11 +159,11 @@ not a link colour (an `rgb` blue set directly) can give a false T3.
 
 Operational errors are values of `Error` in `src/error.rs`, one variant per
 code: `read_failed`, `unsupported_type`, `no_table`, `several_tables`,
-`no_such_table`, `wrong_extension`, `same_file`, `write_failed`. The text mode
-message is the `Display` form, written to stderr as `tblctl: <message>`. With
-`--json`, `src/output.rs` also writes each error to the `errors` field of the
-envelope. `classify` and `check` report each unreadable file and continue;
-`import` and `export` stop at the first error.
+`no_such_table`, `wrong_extension`, `same_file`, `out_exists`, `write_failed`.
+The text mode message is the `Display` form, written to stderr as
+`tblctl: <message>`. With `--json`, `src/output.rs` also writes each error to
+the `errors` field of the envelope. `classify` and `check` report each
+unreadable file and continue; `import` and `export` stop at the first error.
 
 ## Not built
 

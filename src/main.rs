@@ -36,12 +36,13 @@ fn main() {
             out,
             as_format,
             compact,
+            force,
             json,
             limits: l,
         } => commands::import(
             &file,
             sheet.as_deref(),
-            &out,
+            &commands::Out { path: &out, force },
             as_format.map(|f| match f {
                 cli::AsFormat::Md => rules::Target::Markdown,
                 cli::AsFormat::Csv => rules::Target::Csv,

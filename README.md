@@ -84,9 +84,11 @@ instead (an empty table is never written). Markdown tables are written with
 aligned columns, the layout `prim` writes; `--compact` writes them without
 padding. `--out` must end in `.md` (Markdown or link) or `.csv` (CSV). `--sheet`
 selects a table when the input has several (a sheet name, `line N` for Markdown,
-`table N` for DOCX). `import` and `export` write their status line
-(`T1  markdown a.xlsx#S  -> out.md`) to stderr; their output is the file, so
-stdout stays empty.
+`table N` for DOCX). `import` replaces an existing `.md` file only when it holds
+nothing but one table or one link, as `import` writes it; `--force` replaces any
+page. An existing `.csv` file is always replaced. `import` and `export` write
+their status line (`T1  markdown a.xlsx#S  -> out.md`) to stderr; their output
+is the file, so stdout stays empty.
 
 `check` prints one line per pipe table outside code blocks and HTML comments:
 
@@ -199,10 +201,10 @@ tblctl classify --json spec.md missing.xlsx
 Each error has `code`, `message`, `file`, a `hint` when there is one, and the
 fields of its code. Codes: `read_failed`, `unsupported_type`, `no_table`,
 `several_tables` (with `tables`), `no_such_table` (with `tables`),
-`wrong_extension` (with `expected`), `same_file`, `write_failed`. Errors are
-also written to stderr as `tblctl: <message>`. An argument error (an unknown
-flag, a missing argument) is printed as text on stderr by the argument parser,
-with exit 2 and no JSON.
+`wrong_extension` (with `expected`), `same_file`, `out_exists`, `write_failed`.
+Errors are also written to stderr as `tblctl: <message>`. An argument error (an
+unknown flag, a missing argument) is printed as text on stderr by the argument
+parser, with exit 2 and no JSON.
 
 ## License
 

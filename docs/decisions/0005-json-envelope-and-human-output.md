@@ -51,7 +51,8 @@ exactly one pretty-printed JSON object to stdout, also when an error occurs:
   a `hint` when there is one, and the fields of its code. The codes are stable:
   `read_failed`, `unsupported_type`, `no_table`, `several_tables` (with
   `tables`), `no_such_table` (with `tables`), `wrong_extension` (with
-  `expected`: `csv`, `md` or `xlsx`), `same_file` and `write_failed`.
+  `expected`: `csv`, `md` or `xlsx`), `same_file`, `out_exists` and
+  `write_failed`.
 - Each error is also written to stderr as one line `tblctl: <message>`, in JSON
   and text mode.
 - Exit codes do not change: 2 if there is any error, otherwise 1 if any check
