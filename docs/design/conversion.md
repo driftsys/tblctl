@@ -139,11 +139,11 @@ not a link colour (an `rgb` blue set directly) can give a false T3.
   two or more spaces or tabs in a cell becomes one space (Markdown renders a run
   as one space), before the line break becomes `<br>`. `--compact` writes one
   space on each side of each cell and `---` delimiters instead. The link
-  destination is relative to the directory of `--out`, with `%` and `#`
+  destination is relative to the directory of `--out`, with `%`, `#` and `\`
   percent-encoded, and wrapped in `<>` when it contains spaces, parentheses, `<`
-  or `>` (which are percent-encoded). `[` and `]` in the file and sheet names of
-  the label get a backslash. `--sheet` is required when the input holds more
-  than one table.
+  or `>` (which are percent-encoded). `\`, `[` and `]` in the file and sheet
+  names of the label get a backslash. `--sheet` is required when the input holds
+  more than one table.
 - `export <md|csv> --out x.xlsx [--json]` writes one worksheet per table, named
   `Sheet1` when there is one table and `Table1`, `Table2`, … when there are
   several. `--out` must end in `.xlsx`. A cell is written as a number only when

@@ -114,10 +114,15 @@ pub fn link_stub(grid: &Grid, source: &Path, out: &Path) -> Result<String> {
         .file_name()
         .map(|n| n.to_string_lossy().into_owned())
         .unwrap_or_else(|| grid.file.clone());
-    let escape = |s: &str| s.replace('[', "\\[").replace(']', "\\]");
+    let escape = |s: &str| {
+        s.replace('\\', "\\\\")
+            .replace('[', "\\[")
+            .replace(']', "\\]")
+    };
     let label = escape(&label);
     let sheet = escape(&grid.name);
     let target = target.replace('%', "%25").replace('#', "%23");
+    let target = target.replace('\\', "%5C");
     let target = if target.contains([' ', '(', ')', '<', '>']) {
         format!("<{}>", target.replace('<', "%3C").replace('>', "%3E"))
     } else {
@@ -154,7 +159,7 @@ pub fn is_link_stub(text: &str) -> bool {
         escaped = c == '\\' && !escaped;
         bare
     });
-    let label = label.replace("\\[", "[").replace("\\]", "]");
+    let label = unescape(label);
     let (target, ends) = match target.strip_prefix('<') {
         Some(t) => match t.strip_suffix('>') {
             Some(t) => (t, !t.contains(['<', '>'])),
@@ -163,6 +168,8 @@ pub fn is_link_stub(text: &str) -> bool {
         None => (target, !target.contains([' ', '(', ')', '<', '>'])),
     };
     let name = target.rsplit('/').next().unwrap_or(target);
+    // Up to 0.3.0 a backslash was written as it is, in the label too.
+    let name = unescape(name).replace("%5C", "\\");
     let name = name.replace("%3C", "<").replace("%3E", ">");
     let name = name.replace("%23", "#").replace("%25", "%");
     let number = |s: &str| !s.is_empty() && s.chars().all(|c| c.is_ascii_digit());
@@ -171,6 +178,19 @@ pub fn is_link_stub(text: &str) -> bool {
         .and_then(|(_, size)| size.split_once(" rows × "))
         .is_some_and(|(rows, columns)| number(rows) && number(columns));
     sized && ends && !bare_bracket && label.starts_with(&format!("{name} — "))
+}
+
+/// Removes the backslash of each Markdown escape.
+fn unescape(s: &str) -> String {
+    let mut out = String::with_capacity(s.len());
+    let mut chars = s.chars().peekable();
+    while let Some(c) = chars.next() {
+        match chars.peek() {
+            Some(next) if c == '\\' && next.is_ascii_punctuation() => out.extend(chars.next()),
+            _ => out.push(c),
+        }
+    }
+    out
 }
 
 fn absolute(p: &Path) -> Result<PathBuf> {
@@ -370,6 +390,33 @@ mod tests {
             s,
             "[Plan (v2).xlsx — Sheet1, 1 rows × 1 columns](<Plan (v2).xlsx>)\n"
         );
+    }
+
+    #[test]
+    fn a_backslash_in_a_name_is_escaped_and_read_back() {
+        for (file, label, target) in [
+            (r"a\b.xlsx", r"a\\b.xlsx", "a%5Cb.xlsx"),
+            (r"a\_b.xlsx", r"a\\_b.xlsx", "a%5C_b.xlsx"),
+            (r"a\[1].xlsx", r"a\\\[1\].xlsx", "a%5C[1].xlsx"),
+            (r"a\\b%5C.xlsx", r"a\\\\b%5C.xlsx", "a%5C%5Cb%255C.xlsx"),
+            (r"a\ b.xlsx", r"a\\ b.xlsx", "<a%5C b.xlsx>"),
+        ] {
+            let mut g = grid(&[&["a"], &["1"]]);
+            g.name = r"S\".into();
+            let s = link_stub(&g, &Path::new("/r").join(file), Path::new("/r/t.md")).unwrap();
+            let expected = format!("[{label} — S\\\\, 1 rows × 1 columns]({target})\n");
+            assert_eq!(s, expected);
+            assert!(is_link_stub(&s), "{s}");
+        }
+    }
+
+    /// Up to 0.3.0 a backslash was written as it is.
+    #[test]
+    fn an_older_stub_with_a_backslash_is_read() {
+        for name in [r"a\b.xlsx", r"a\_b.xlsx"] {
+            let s = format!("[{name} — S, 1 rows × 1 columns]({name})\n");
+            assert!(is_link_stub(&s), "{s}");
+        }
     }
 
     #[test]
