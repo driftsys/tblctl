@@ -47,8 +47,12 @@ ignored.
 - 1 data row: any coloured data cell is meaningful.
 - 2 or 3 data rows: different colours within one column are meaningful.
 - 4 or more data rows: colour is decorative if and only if it depends only on
-  the column and the parity of the row. Any other variation is meaningful, so a
-  highlighted total row is meaningful.
+  the column and the parity of the row, and the two parities differ in every
+  column or in none. Any other variation is meaningful, so a highlighted total
+  row is meaningful.
+- A gradient fill is a fill, known by the colours of its stops.
+- A table with meaningful colour is not skipped as a duplicate (T0) of a table
+  with the same text.
 - Any conditional format whose range overlaps a data cell is meaningful,
   including one stored only in the Excel 2010 (`x14`) extension block.
 - Excel table styles do not use cell styles and are ignored.
@@ -58,16 +62,18 @@ ignored.
 
 - Colours that are equal but encoded differently (for example `rgb` and `theme`)
   compare as different, which can give a false T3.
-- Known limits, accepted: `gradientFill` and number-format colour (`[Red]`) are
-  not detected; colour set on part of a cell's text (rich text) is not detected,
-  only the cell style's font colour is; a link cell whose blue font is written
-  as a colour other than a link colour (for example an `rgb` blue set directly
-  instead of the Hyperlink cell style) can give a false T3. When a colour part
-  cannot be read, the file is still classified, with no colour detected for the
-  affected sheet (or for the whole file when the workbook, relationships or
-  styles part is unreadable), so such a table can be T1 or T2.
-- Open in [issue #13](https://github.com/driftsys/tblctl/issues/13), not an
-  accepted limit: a sheet target that holds `..` is not normalised, so a visible
+- Known limits, accepted: number-format colour (`[Red]`) is not detected,
+  because it follows from the value, which is kept; a status colour on whole
+  rows that alternates exactly is read as banding; a row band that leaves out a
+  used column gives a false T3; colour set on part of a cell's text (rich text)
+  is not detected, only the cell style's font colour is; a link cell whose blue
+  font is written as a colour other than a link colour (for example an `rgb`
+  blue set directly instead of the Hyperlink cell style) can give a false T3.
+  When a colour part cannot be read, the file is still classified, with no
+  colour detected for the affected sheet (or for the whole file when the
+  workbook, relationships or styles part is unreadable), so such a table can be
+  T1 or T2.
+- Also accepted: a sheet target that holds `..` is not normalised, so a visible
   sheet with such a target normally cannot be read and the file is reported as
   unreadable.
 - Moving to a REVIEW state later (option C) is a new decision tied to issue #10.

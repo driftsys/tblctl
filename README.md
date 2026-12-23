@@ -136,12 +136,12 @@ the pictures that `calamine` reports count as images, and in ODS only pictures
 
 Meaningful cell colour is detected in XLSX and XLSM and makes a table T3 with
 the reason `colour`. Meaningful colour is fills and font colours that are not
-header-only, whole-column or alternating row bands (bands are counted only from
-4 data rows), and any conditional format on data cells. With one data row, any
-data cell whose colour differs from the colour of the default cell style is
-meaningful. Colour set on part of a cell's text (rich text) is not detected;
-only the cell style's font colour is. It is not detected in XLS, XLSB, ODS or
-DOCX.
+header-only, whole-column or alternating bands of whole rows (bands are counted
+only from 4 data rows), and any conditional format on data cells. With one data
+row, any data cell whose colour differs from the colour of the default cell
+style is meaningful. Colour set on part of a cell's text (rich text) is not
+detected; only the cell style's font colour is. It is not detected in XLS, XLSB,
+ODS or DOCX.
 
 On a terminal, `PASS` is green, `FAIL` red, `REVIEW` yellow, and the `classify`
 rule is dim (T0), green (T1, T2) or yellow (T3). Set `NO_COLOR` to a non-empty

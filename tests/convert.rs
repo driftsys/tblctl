@@ -1605,6 +1605,33 @@ fn hyperlink_cells_are_not_colour_unless_filled() {
     }
 }
 
+/// The fills of a status column can alternate by chance.
+#[test]
+fn a_status_column_is_t3_also_when_another_table_has_the_same_text() {
+    let d = tempfile::tempdir().unwrap();
+    let plain = d.path().join("plain.xlsx");
+    xlsx(&plain, &[("S", rows(4))], |_| {});
+    let status = d.path().join("status.xlsx");
+    xlsx(&status, &[("S", rows(4))], |wb| {
+        let ws = wb.worksheet_from_index(0).unwrap();
+        for r in [2u32, 4] {
+            ws.write_string_with_format(r, 1, format!("item {}", r - 1), &fill())
+                .unwrap();
+        }
+    });
+    let (rule, reasons) = classify_one(&status);
+    assert_eq!((rule.as_str(), reasons), ("t3", vec!["colour".to_string()]));
+    let out = Command::cargo_bin("tblctl")
+        .unwrap()
+        .args(["classify", "--json"])
+        .args([&plain, &status])
+        .output()
+        .unwrap();
+    let v: serde_json::Value = serde_json::from_slice(&out.stdout).unwrap();
+    assert_eq!(v["results"][0]["rule"], "t1", "{v}");
+    assert_eq!(v["results"][1]["rule"], "t3", "{v}");
+}
+
 #[test]
 fn a_fill_on_a_one_row_xlsm_table_is_t3() {
     let d = tempfile::tempdir().unwrap();

@@ -136,7 +136,7 @@ fn content_hash(grid: &Grid) -> [u8; 32] {
 }
 
 /// Classifies every grid. `grids` is in input order; a duplicate is any
-/// table whose content equals an earlier table's content.
+/// table without meaningful colour whose text equals an earlier table's text.
 pub fn classify(grids: &[Grid], limits: &Limits) -> Vec<Verdict> {
     let mut seen: HashMap<[u8; 32], String> = HashMap::new();
     grids
@@ -149,7 +149,8 @@ pub fn classify(grids: &[Grid], limits: &Limits) -> Vec<Verdict> {
                 };
             }
             let hash = content_hash(g);
-            if let Some(first) = seen.get(&hash) {
+            // The hash covers the text only, so a duplicate can lose colour.
+            if let Some(first) = seen.get(&hash).filter(|_| !g.facts.colour) {
                 return Verdict {
                     rule: Rule::T0,
                     reasons: vec![format!("duplicate of {first}")],
@@ -339,6 +340,23 @@ mod tests {
         b.name = "second".into();
         let v = classify(&[a, b], &LIMITS);
         assert_eq!(v[1].reasons, ["duplicate of f#first"]);
+    }
+
+    /// The text is equal, but the colour would be lost.
+    #[test]
+    fn a_table_with_colour_is_not_a_duplicate() {
+        let plain = grid(&[&["a"], &["1"]]);
+        let mut coloured = plain.clone();
+        coloured.facts.colour = true;
+        let rules = |grids: &[Grid]| -> Vec<Rule> {
+            classify(grids, &LIMITS).iter().map(|v| v.rule).collect()
+        };
+        assert_eq!(
+            rules(&[plain.clone(), coloured.clone()]),
+            [Rule::T1, Rule::T3]
+        );
+        assert_eq!(rules(&[coloured.clone(), plain]), [Rule::T3, Rule::T0]);
+        assert_eq!(rules(&[coloured.clone(), coloured]), [Rule::T3, Rule::T3]);
     }
 
     #[test]
