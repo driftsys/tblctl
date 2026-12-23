@@ -114,10 +114,15 @@ pub fn link_stub(grid: &Grid, source: &Path, out: &Path) -> Result<String> {
         .file_name()
         .map(|n| n.to_string_lossy().into_owned())
         .unwrap_or_else(|| grid.file.clone());
-    let escape = |s: &str| s.replace('[', "\\[").replace(']', "\\]");
+    let escape = |s: &str| {
+        s.replace('\\', "\\\\")
+            .replace('[', "\\[")
+            .replace(']', "\\]")
+    };
     let label = escape(&label);
     let sheet = escape(&grid.name);
     let target = target.replace('%', "%25").replace('#', "%23");
+    let target = target.replace('\\', "%5C");
     let target = if target.contains([' ', '(', ')', '<', '>']) {
         format!("<{}>", target.replace('<', "%3C").replace('>', "%3E"))
     } else {
@@ -130,8 +135,8 @@ pub fn link_stub(grid: &Grid, source: &Path, out: &Path) -> Result<String> {
     ))
 }
 
-/// Whether `text` is only one link stub, as `link_stub` writes it; a formatter
-/// can have wrapped it. The label of a stub starts with the name of the file
+/// Whether `text` is only one link stub, as `link_stub` writes it or wrote it up
+/// to 0.3.0; a formatter can have wrapped it. The label of a stub starts with the name of the file
 /// that it links. A path that needs `<>` and has lost them is not a stub: the
 /// end of such a link is unknown, so text after it could be lost.
 pub fn is_link_stub(text: &str) -> bool {
@@ -154,7 +159,7 @@ pub fn is_link_stub(text: &str) -> bool {
         escaped = c == '\\' && !escaped;
         bare
     });
-    let label = label.replace("\\[", "[").replace("\\]", "]");
+    let label = unescape(label);
     let (target, ends) = match target.strip_prefix('<') {
         Some(t) => match t.strip_suffix('>') {
             Some(t) => (t, !t.contains(['<', '>'])),
@@ -163,6 +168,8 @@ pub fn is_link_stub(text: &str) -> bool {
         None => (target, !target.contains([' ', '(', ')', '<', '>'])),
     };
     let name = target.rsplit('/').next().unwrap_or(target);
+    // Up to 0.3.0 a backslash was written as it is, in the label too.
+    let name = unescape(name).replace("%5C", "\\");
     let name = name.replace("%3C", "<").replace("%3E", ">");
     let name = name.replace("%23", "#").replace("%25", "%");
     let number = |s: &str| !s.is_empty() && s.chars().all(|c| c.is_ascii_digit());
@@ -171,6 +178,19 @@ pub fn is_link_stub(text: &str) -> bool {
         .and_then(|(_, size)| size.split_once(" rows × "))
         .is_some_and(|(rows, columns)| number(rows) && number(columns));
     sized && ends && !bare_bracket && label.starts_with(&format!("{name} — "))
+}
+
+/// Removes the backslash of each Markdown escape.
+fn unescape(s: &str) -> String {
+    let mut out = String::with_capacity(s.len());
+    let mut chars = s.chars().peekable();
+    while let Some(c) = chars.next() {
+        match chars.peek() {
+            Some(next) if c == '\\' && next.is_ascii_punctuation() => out.extend(chars.next()),
+            _ => out.push(c),
+        }
+    }
+    out
 }
 
 fn absolute(p: &Path) -> Result<PathBuf> {
@@ -370,6 +390,54 @@ mod tests {
             s,
             "[Plan (v2).xlsx — Sheet1, 1 rows × 1 columns](<Plan (v2).xlsx>)\n"
         );
+    }
+
+    /// On Windows a backslash separates folders.
+    #[cfg(unix)]
+    #[test]
+    fn a_backslash_in_a_path_is_escaped_and_read_back() {
+        for (file, label, target) in [
+            (r"a\b.xlsx", r"a\\b.xlsx", "a%5Cb.xlsx"),
+            (r"a\_b.xlsx", r"a\\_b.xlsx", "a%5C_b.xlsx"),
+            (r"a\[1].xlsx", r"a\\\[1\].xlsx", "a%5C[1].xlsx"),
+            (r"a\\b%5C.xlsx", r"a\\\\b%5C.xlsx", "a%5C%5Cb%255C.xlsx"),
+            (r"a\ b.xlsx", r"a\\ b.xlsx", "<a%5C b.xlsx>"),
+            (r"d\e/a.xlsx", "a.xlsx", "d%5Ce/a.xlsx"),
+        ] {
+            let g = grid(&[&["a"], &["1"]]);
+            let s = link_stub(&g, &Path::new("/r").join(file), Path::new("/r/t.md")).unwrap();
+            let expected = format!("[{label} — Sheet1, 1 rows × 1 columns]({target})\n");
+            assert_eq!(s, expected);
+            assert!(is_link_stub(&s), "{s}");
+        }
+    }
+
+    #[test]
+    fn a_backslash_in_a_sheet_name_is_escaped_and_read_back() {
+        let mut g = grid(&[&["a"], &["1"]]);
+        g.name = r"S\".into();
+        let s = link_stub(&g, Path::new("/r/a.xlsx"), Path::new("/r/t.md")).unwrap();
+        assert_eq!(s, "[a.xlsx — S\\\\, 1 rows × 1 columns](a.xlsx)\n");
+        assert!(is_link_stub(&s), "{s}");
+    }
+
+    /// Up to 0.3.0 a backslash was written as it is.
+    #[test]
+    fn a_stub_links_the_file_that_its_label_names() {
+        for (label, target, stub) in [
+            (r"a\b.xlsx — S", r"a\b.xlsx", true),
+            (r"a\_b.xlsx — S", r"a\_b.xlsx", true),
+            (r"a\_b c.xlsx — S", r"<a\_b c.xlsx>", true),
+            (r"a.xlsx — S\", "a.xlsx", true),
+            (r"a\b.xlsx — S", "a%5Cb.xlsx", true),
+            (r"a\_b.xlsx — S", "a_b.xlsx", true),
+            (r"a\_b.xlsx — S", "a%5C_b.xlsx", false),
+            (r"ab.xlsx — S", "a%5Cb.xlsx", false),
+            (r"ab.xlsx — S", r"a\b.xlsx", false),
+        ] {
+            let s = format!("[{label}, 1 rows × 1 columns]({target})\n");
+            assert_eq!(is_link_stub(&s), stub, "{s}");
+        }
     }
 
     #[test]
