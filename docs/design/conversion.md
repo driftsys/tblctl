@@ -56,8 +56,11 @@ cells, formulas, images, meaningful colour, number of visible sheets).
   does not skip gets the reason `images unknown (XLS)` or
   `images unknown (XLSB)` and is T3.
 - Dates are written as `YYYY-MM-DD`, or `YYYY-MM-DD HH:MM:SS` when the time is
-  not midnight, for XLSX, XLS and XLSB dates and ODS ISO dates alike. Whole
-  numbers are written without a decimal point.
+  not midnight, for XLSX, XLS and XLSB dates and ODS ISO dates alike. A time of
+  day without a date, and a duration, are written as `HH:MM:SS`, with `.mmm`
+  when the milliseconds are not zero. The hours of a duration can be above 24,
+  and a negative duration starts with `-`. Whole numbers are written without a
+  decimal point.
 - In DOCX, `w:gridSpan` repeats a cell across columns and `w:vMerge` repeats the
   cell above; a vertical merge, or a horizontal one after the header row, is a
   merged data cell. Paragraphs in a cell are joined with line breaks; `w:br`

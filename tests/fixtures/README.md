@@ -21,6 +21,7 @@ Each generated file contains one visible sheet named `Data` or one DOCX table.
 | `t3-merged`              | XLS, XLSX, ODS, DOCX       | A horizontal merge across the first data row                     | T3   | `merged data cells`                            |
 | `t1-header-merged`       | XLS                        | A horizontal merge in the header only                            | T1   | Empty array                                    |
 | `t3-header-data-merged`  | XLS                        | A vertical merge from the header into the data                   | T3   | `merged data cells`                            |
+| `times` | XLS | Dates, times of day and durations | T1 | Empty array |
 | `t3-wide-unknown-merges` | XLSB                       | The same wide table as `t2-wide`                                 | T3   | `merged cells unknown (XLSB)`, `columns 9 > 8` |
 | `t3-unknown-merges`      | XLSB                       | The same small table as `t1-small`, without merges               | T3   | `merged cells unknown (XLSB)`                  |
 

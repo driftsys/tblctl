@@ -25,6 +25,15 @@ DATA = {
     "t3-header-data-merged": [["Shared", "Value"], ["", "10"]],
 }
 
+TIMES = [
+    ("date", 44197, "yyyy-mm-dd"),
+    ("date and time", 44197 + 36610 / 86400, "yyyy-mm-dd hh:mm:ss"),
+    ("time of day", 8.5 / 24, "hh:mm"),
+    ("midnight", 0, "hh:mm"),
+    ("duration", 0.0625, "[h]:mm"),
+    ("whole days", 2, "[h]:mm"),
+]
+
 
 def archive(path, entries):
     """Use fixed metadata and stored entries for byte-for-byte regeneration."""
@@ -70,6 +79,18 @@ def xls(path, rows, merged, span=(1, 1, 0, 1)):
     if merged:
         sheet.write_merge(r0, r1, c0, c1, "Shared")
     book.save(str(path))
+
+
+def xls_times(path):
+    """Dates, times of day and durations as numbers with a number format."""
+    book = xlwt.Workbook(encoding="utf-8")
+    sheet = book.add_sheet("Data")
+    sheet.write(0, 0, "Case")
+    sheet.write(0, 1, "Value")
+    for i, (name, value, number_format) in enumerate(TIMES, 1):
+        sheet.write(i, 0, name)
+        sheet.write(i, 1, value, xlwt.easyxf(num_format_str=number_format))
+    book.save(path)
 
 
 def xlsx(path, rows, merged):
@@ -192,6 +213,7 @@ def main():
             writer(ROOT / f"{name}.{writer.__name__}", rows, name == "t3-merged")
     xls(ROOT / "t1-header-merged.xls", DATA["t1-header-merged"], True, span=(0, 0, 0, 1))
     xls(ROOT / "t3-header-data-merged.xls", DATA["t3-header-data-merged"], True, span=(0, 1, 0, 0))
+    xls_times(ROOT / "times.xls")
     xlsb(ROOT / "t0-revision-history.xlsb", DATA["t0-revision-history"])
     xlsb(ROOT / "t3-unknown-merges.xlsb", DATA["t1-small"])
     xlsb(ROOT / "t3-wide-unknown-merges.xlsb", DATA["t2-wide"])

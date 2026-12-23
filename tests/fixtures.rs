@@ -214,18 +214,39 @@ fn import(name: &str, sheet: &str) -> Vec<String> {
 
 #[test]
 fn office_authored_dates_and_numbers_are_read() {
-    // The later rows hold times and durations, which are not checked here.
-    for (file, second_row) in [
-        ("calamine/date.xls", "2021-01-02,16"),
-        ("calamine/date.xlsb", "2021-01-02,16"),
-        ("calamine/date.ods", "2021-01-01 10:10:10,16"),
-    ] {
+    for file in ["calamine/date.xls", "calamine/date.xlsb"] {
         assert_eq!(
-            import(file, "Sheet1")[..2],
-            ["2021-01-01,15", second_row],
+            import(file, "Sheet1"),
+            ["2021-01-01,15", "2021-01-02,16", "255:10:10,17"],
             "{file}"
         );
     }
+    assert_eq!(
+        import("calamine/date.ods", "Sheet1"),
+        [
+            "2021-01-01,15",
+            "2021-01-01 10:10:10,16",
+            "10:10:10,17",
+            "10:10:10.123,18",
+        ]
+    );
+}
+
+#[test]
+fn generated_xls_dates_times_and_durations_are_read() {
+    classify("times.xls", "t1", "markdown", &[], 6, 2);
+    assert_eq!(
+        import("times.xls", "Data"),
+        [
+            "Case,Value",
+            "date,2021-01-01",
+            "date and time,2021-01-01 10:10:10",
+            "time of day,08:30:00",
+            "midnight,00:00:00",
+            "duration,01:30:00",
+            "whole days,48:00:00",
+        ]
+    );
 }
 
 #[test]
