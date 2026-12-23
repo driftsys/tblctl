@@ -53,6 +53,11 @@ fn a_page_with_other_content_is_kept() {
         "[a.xlsx — S, 6 rows × 4 columns](a.xlsx) and (b)\n",
         "[a.xlsx — S, 6 rows × 4 columns](a.xlsx) keep :)\n",
         "[a.xlsx — S, 6 rows × 4 columns](a.xlsx Keep this sentence)\n",
+        "[a.xlsx — S, 6 rows × 4 columns](a.xlsx) Text (see docs/a.xlsx)\n",
+        "[a.xlsx — S, 6 rows × 4 columns](<a.xlsx>) Text (see <docs/a.xlsx>)\n",
+        // `prim` 0.10.0 removes the `<>` that this path needs.
+        "[a b.xlsx — S, 6 rows × 4 columns](a b.xlsx)\n",
+        "[a.xlsx — S, many rows × 4 columns](a.xlsx)\n",
         "[a.xlsx — S, 6 rows × 4 columns](<a.xlsx> and <b>)\n",
         "[a.xlsx — S, 6 rows × 4 columns](a.xlsx\n",
         "[a.xlsx — [S, 6 rows × 4 columns](a.xlsx)\n",
@@ -127,28 +132,29 @@ fn the_page_is_kept_with_each_format_option_unless_forced() {
     }
 }
 
-/// A link to a source with an unusual name can be written again, also after a
-/// formatter has removed the `<>` around the path, as `prim` 0.10.0 does.
+/// A link to a source with an unusual name can be written again.
 #[test]
 fn a_link_to_an_unusual_file_name_is_replaced() {
-    for name in ["a b", "a(b)", "a (b) c", "a [1] c", "50% #1 — x, y"] {
+    for name in [
+        "a b",
+        "a(b)",
+        "a (b) c",
+        "a [1] c",
+        "a](b)",
+        "50% #1 — x, y",
+    ] {
         let dir = TempDir::new().unwrap();
         let source = dir.path().join(format!("{name}.xlsx"));
         std::fs::copy("tests/fixtures/t3-merged.xlsx", &source).unwrap();
-        let page = dir.path().join("out.md");
-        for formatted in [false, true, true] {
+        for _ in 0..2 {
             Command::cargo_bin("tblctl")
                 .unwrap()
                 .arg("import")
                 .arg(&source)
                 .arg("--out")
-                .arg(&page)
+                .arg(dir.path().join("out.md"))
                 .assert()
                 .code(0);
-            if formatted {
-                let text = std::fs::read_to_string(&page).unwrap();
-                std::fs::write(&page, text.replace("](<", "](").replace(">)", ")")).unwrap();
-            }
         }
     }
 }

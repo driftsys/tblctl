@@ -130,9 +130,10 @@ pub fn link_stub(grid: &Grid, source: &Path, out: &Path) -> Result<String> {
     ))
 }
 
-/// Whether `text` is only one link stub, as `link_stub` writes it or as a
-/// formatter leaves it: wrapped, or without the `<>` around the path. The label
-/// of a stub starts with the name of the file that it links.
+/// Whether `text` is only one link stub, as `link_stub` writes it; a formatter
+/// can have wrapped it. The label of a stub starts with the name of the file
+/// that it links. A path that needs `<>` and has lost them is not a stub: the
+/// end of such a link is unknown, so text after it could be lost.
 pub fn is_link_stub(text: &str) -> bool {
     if text.lines().any(|l| l.trim().is_empty()) {
         return false;
@@ -148,10 +149,13 @@ pub fn is_link_stub(text: &str) -> bool {
     // An unescaped bracket ends the label, so other text can follow it.
     let plain = label.replace("\\[", "").replace("\\]", "");
     let label = label.replace("\\[", "[").replace("\\]", "]");
-    let target = target
-        .strip_prefix('<')
-        .and_then(|t| t.strip_suffix('>'))
-        .unwrap_or(target);
+    let (target, ends) = match target.strip_prefix('<') {
+        Some(t) => match t.strip_suffix('>') {
+            Some(t) => (t, !t.contains(['<', '>'])),
+            None => return false,
+        },
+        None => (target, !target.contains([' ', '(', ')', '<', '>'])),
+    };
     let name = target.rsplit('/').next().unwrap_or(target);
     let name = name.replace("%3C", "<").replace("%3E", ">");
     let name = name.replace("%23", "#").replace("%25", "%");
@@ -160,9 +164,7 @@ pub fn is_link_stub(text: &str) -> bool {
         .rsplit_once(", ")
         .and_then(|(_, size)| size.split_once(" rows × "))
         .is_some_and(|(rows, columns)| number(rows) && number(columns));
-    // `](` in the target is the start of a second link.
-    let one_link = !plain.contains(['[', ']']) && !target.contains("](");
-    sized && one_link && label.starts_with(&format!("{name} — "))
+    sized && ends && !plain.contains(['[', ']']) && label.starts_with(&format!("{name} — "))
 }
 
 fn absolute(p: &Path) -> Result<PathBuf> {
