@@ -60,10 +60,11 @@ cells, formulas, images, meaningful colour, number of visible sheets).
   day without a date, and a duration, are written as `HH:MM:SS`, with `.mmm`
   when the milliseconds are not zero. The hours of a duration can be above 24,
   and a negative duration starts with `-`. With the 1904 date system, a date or
-  time on 1904-01-01 is written as a time of day too, because calamine does not
-  give the number format. A date stored as ISO text in XLSX (`t="d"`) keeps the
-  text of the file, with a space for the `T`. Whole numbers are written without
-  a decimal point.
+  time on 1904-01-01 is written as a time of day too, because the cell value
+  from calamine does not hold the number format. A date stored as ISO text in
+  XLSX (`t="d"`) keeps the text of the file, with a space for the `T`, and
+  without the time when that is `00:00:00`. Whole numbers are written without a
+  decimal point.
 - In DOCX, `w:gridSpan` repeats a cell across columns and `w:vMerge` repeats the
   cell above; a vertical merge, or a horizontal one after the header row, is a
   merged data cell. Paragraphs in a cell are joined with line breaks; `w:br`

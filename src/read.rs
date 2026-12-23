@@ -158,9 +158,9 @@ fn cell_text(d: &Data) -> String {
         Data::DateTime(dt) if dt.is_duration() => {
             hours_minutes_seconds((dt.as_f64() * MS_PER_DAY).round() as i64)
         }
-        // A serial number below 1 is a time of day without a date. With the
-        // 1904 date system it can also be a time on 1904-01-01: calamine does
-        // not give the number format, which would tell them apart.
+        // A serial number from 0 to 1 is a time of day without a date. With
+        // the 1904 date system it can also be a time on 1904-01-01: the cell
+        // value does not hold the number format, which would tell them apart.
         Data::DateTime(dt) if (0.0..1.0).contains(&dt.as_f64()) => {
             let ms = (dt.as_f64() * MS_PER_DAY).round() as i64;
             hours_minutes_seconds(ms % MS_PER_DAY as i64)
@@ -566,6 +566,7 @@ mod tests {
             (1.2345 / 86400.0, "00:00:01.235"),
             (0.005 / 86400.0, "00:00:00.005"),
             (59.9999 / 86400.0, "00:01:00"),
+            (0.9999999999, "24:00:00"),
             (-0.0625, "-01:30:00"),
         ] {
             let kind = calamine::ExcelDateTimeType::TimeDelta;
@@ -579,6 +580,9 @@ mod tests {
             for (value, text) in [
                 (0.0, "00:00:00"),
                 (8.5 / 24.0, "08:30:00"),
+                (1.2341 / 86400.0, "00:00:01.234"),
+                (86399.0 / 86400.0, "23:59:59"),
+                (86399.5 / 86400.0, "23:59:59.500"),
                 // Rounds to midnight.
                 (0.9999999999, "00:00:00"),
             ] {
@@ -591,8 +595,20 @@ mod tests {
         assert_eq!(excel(1.0, kind, false), "1900-01-01");
         assert_eq!(excel(1.5, kind, false), "1900-01-01 12:00:00");
         assert_eq!(excel(-0.5, kind, false), "1899-12-30 12:00:00");
+        assert_eq!(excel(1.0, kind, true), "1904-01-02");
         assert_eq!(excel(44197.0, kind, false), "2021-01-01");
         assert_eq!(excel(44197.5, kind, false), "2021-01-01 12:00:00");
+    }
+
+    #[test]
+    fn iso_dates_at_midnight_have_no_time() {
+        for (iso, text) in [
+            ("2021-01-01", "2021-01-01"),
+            ("2021-01-01T00:00:00", "2021-01-01"),
+            ("2021-01-01T10:20:30", "2021-01-01 10:20:30"),
+        ] {
+            assert_eq!(cell_text(&Data::DateTimeIso(iso.into())), text, "{iso}");
+        }
     }
 
     #[test]
