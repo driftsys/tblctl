@@ -120,7 +120,7 @@ fn xlsb_reports_unknown_merges_but_skips_revision_history() {
 }
 
 #[test]
-fn a_workbook_with_a_picture_has_unknown_images() {
+fn an_xls_or_xlsb_workbook_with_a_picture_has_unknown_images() {
     classify(
         "t3-picture.xls",
         "t3",
@@ -141,6 +141,8 @@ fn a_workbook_with_a_picture_has_unknown_images() {
 
 #[test]
 fn a_revision_history_with_a_picture_is_skipped() {
+    let file = include_bytes!("fixtures/t0-picture.xls");
+    assert!(file.windows(8).any(|w| w == b"\x89PNG\r\n\x1a\n"));
     classify("t0-picture.xls", "t0", "skip", &["revision history"], 2, 4);
 }
 

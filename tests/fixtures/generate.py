@@ -91,7 +91,10 @@ def drawing_group(image):
     # delay offset, usage, name length and two unused bytes.
     entry = art(2, 6, 0xF007, pack("<BB16sHIIIBBBB", 6, 6, uid, 0xFF, len(blip), 1, 0, 0, 0, 0, 0) + blip)
     store = art(0xF, 1, 0xF001, entry)  # OfficeArtBStoreContainer
-    group = art(0xF, 0, 0xF000, store)  # OfficeArtDggContainer
+    # OfficeArtFDGGBlock: highest shape identifier, number of identifier
+    # clusters plus one, saved shapes and saved drawings.
+    drawings = art(0, 0, 0xF006, pack("<IIII", 1024, 1, 0, 0))
+    group = art(0xF, 0, 0xF000, drawings + store)  # OfficeArtDggContainer
     return pack("<HH", 0xEB, len(group)) + group
 
 
