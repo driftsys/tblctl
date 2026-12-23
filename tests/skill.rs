@@ -40,7 +40,7 @@ fn options(command: &str) -> Vec<String> {
     let (code, help) = run(Path::new("."), &format!("tblctl {command} --help"));
     assert_eq!(code, 0, "no command {command}");
     help.lines()
-        .filter_map(|line| line.trim().strip_prefix("-h, ").or(Some(line.trim())))
+        .map(|line| line.trim().trim_start_matches("-h, "))
         .filter(|line| line.starts_with("--"))
         .map(|line| line.split_whitespace().next().unwrap().to_string())
         .collect()
@@ -53,11 +53,15 @@ fn commands_of_the_steps_pass_on_a_small_table() {
         .skip(1)
         .map(|block| block.split("```").next().unwrap().trim())
         .collect();
-    let starts = ["tblctl classify ", "tblctl import ", "tblctl check "];
-    assert_eq!(lines.len(), starts.len());
+    // The import must not write to the page that the last step checks.
+    let expected = [
+        "tblctl classify att/limits.xlsx",
+        "tblctl import att/limits.xlsx --out docs/limits.md",
+        "tblctl check docs/spec.md",
+    ];
+    assert_eq!(lines, expected);
     let dir = project();
-    for (line, start) in lines.iter().zip(starts) {
-        assert!(line.starts_with(start), "expected `{start}`, got `{line}`");
+    for line in lines {
         let (code, out) = run(dir.path(), line);
         assert_eq!(code, 0, "{line}\n{out}");
     }
@@ -82,6 +86,14 @@ fn commands_and_options_in_the_skill_exist() {
             assert!(known.iter().any(|k| k == option), "{part}: {option}");
         }
     }
+    // A single word in a code span is a command, or one of the other words.
+    let text: String = SKILL.split("```").step_by(2).collect();
+    for word in text.split('`').skip(1).step_by(2) {
+        if word.chars().all(|c| c.is_ascii_lowercase()) {
+            let other = ["tblctl", "colour"].contains(&word);
+            assert!(other || commands.contains(&word), "no command {word}");
+        }
+    }
     for option in ["--as", "--sheet", "--strict", "--max-rows"] {
         assert!(options_seen.contains(&option), "{option} not found");
     }
@@ -92,6 +104,7 @@ fn commands_and_options_in_the_skill_exist() {
 fn import_replaces_an_existing_page() {
     let dir = project();
     let page = dir.path().join("docs/spec.md");
+    assert!(SKILL.contains("**`import` replaces the file given with `--out`.**"));
     std::fs::write(&page, "# Text to keep\n").unwrap();
     let (code, _) = run(
         dir.path(),
@@ -104,16 +117,21 @@ fn import_replaces_an_existing_page() {
 #[test]
 fn rules_and_limits_match_the_tool() {
     let mut real: Vec<String> = Vec::new();
-    for (file, target) in [
-        ("t0-revision-history.xlsx", "skip"),
-        ("t1-small.xlsx", "markdown"),
-        ("t2-wide.xlsx", "csv"),
-        ("t3-merged.xlsx", "link"),
+    for (file, target, action) in [
+        ("t0-revision-history.xlsx", "skip", "Leave the table out"),
+        ("t1-small.xlsx", "markdown", "Copy the table"),
+        ("t2-wide.xlsx", "csv", "Keep the `.csv` file"),
+        ("t3-merged.xlsx", "link", "Copy the link"),
     ] {
         let line = format!("tblctl classify tests/fixtures/{file}");
         let (_, out) = run(Path::new("."), &line);
         let mut words = out.split_whitespace();
-        real.push(words.next().unwrap().to_string());
+        let rule = words.next().unwrap();
+        let row = SKILL
+            .lines()
+            .find(|l| l.starts_with(&format!("| `{rule}`")));
+        assert!(row.unwrap().contains(action), "{rule}: {row:?}");
+        real.push(rule.to_string());
         assert_eq!(words.next(), Some(target), "{file}");
     }
     let listed: Vec<&str> = SKILL
