@@ -5,6 +5,7 @@ from pathlib import Path
 from struct import pack
 from xml.sax.saxutils import escape
 from zipfile import ZIP_STORED, ZipFile, ZipInfo
+from zlib import compress, crc32
 
 import xlwt
 
@@ -66,7 +67,35 @@ def content_types(parts):
     )
 
 
-def xls(path, rows, merged, span=(1, 1, 0, 1)):
+def png():
+    """A PNG image of one white pixel, stored without compression."""
+    def chunk(kind, body):
+        return pack(">I", len(body)) + kind + body + pack(">I", crc32(kind + body))
+
+    return (
+        b"\x89PNG\r\n\x1a\n"
+        + chunk(b"IHDR", pack(">IIBBBBB", 1, 1, 8, 0, 0, 0, 0))
+        + chunk(b"IDAT", compress(b"\x00\xff", 0))
+        + chunk(b"IEND", b"")
+    )
+
+
+def drawing_group(image):
+    """The BIFF8 record MsoDrawingGroup with `image` (a PNG) in its picture store."""
+    def art(version, instance, kind, body):
+        return pack("<HHI", instance << 4 | version, kind, len(body)) + body
+
+    uid = bytes(range(16))
+    blip = art(0, 0x6E0, 0xF01E, uid + b"\xff" + image)  # OfficeArtBlipPNG
+    # OfficeArtFBSE: PNG type twice, identifier, tag, size, reference count,
+    # delay offset, usage, name length and two unused bytes.
+    entry = art(2, 6, 0xF007, pack("<BB16sHIIIBBBB", 6, 6, uid, 0xFF, len(blip), 1, 0, 0, 0, 0, 0) + blip)
+    store = art(0xF, 1, 0xF001, entry)  # OfficeArtBStoreContainer
+    group = art(0xF, 0, 0xF000, store)  # OfficeArtDggContainer
+    return pack("<HH", 0xEB, len(group)) + group
+
+
+def xls(path, rows, merged, span=(1, 1, 0, 1), picture=False):
     """Merge the cells of `span` (first row, last row, first column, last column)."""
     r0, r1, c0, c1 = span
     book = xlwt.Workbook()
@@ -78,6 +107,11 @@ def xls(path, rows, merged, span=(1, 1, 0, 1)):
             sheet.write(r, c, value)
     if merged:
         sheet.write_merge(r0, r1, c0, c1, "Shared")
+    if picture:
+        # xlwt cannot write this record. It goes after the link records, whose
+        # length xlwt includes in the offsets of the sheets and the strings.
+        links = book._Workbook__all_links_rec
+        book._Workbook__all_links_rec = lambda: links() + drawing_group(png())
     book.save(str(path))
 
 
@@ -173,7 +207,7 @@ def wide(value):
     return pack("<I", len(encoded) // 2) + encoded
 
 
-def xlsb(path, rows):
+def xlsb(path, rows, picture=False):
     """Write minimal BIFF12 workbook and worksheet parts in an OPC package."""
     book = (
         record(0x83)  # BrtBeginBook
@@ -194,15 +228,21 @@ def xlsb(path, rows):
             # BrtCellSt: column, style/flags, inline XLWideString.
             sheet += record(0x06, pack("<II", c, 0) + wide(value))
     sheet += record(0x92) + record(0x82)  # End sheet data and sheet.
+    parts = [
+        ("xl/workbook.bin", "application/vnd.ms-excel.sheet.binary.macroEnabled.main"),
+        ("xl/worksheets/sheet1.bin", "application/vnd.ms-excel.worksheet"),
+    ]
+    media = {}
+    if picture:
+        parts.append(("xl/media/image1.png", "image/png"))
+        media["xl/media/image1.png"] = png()
     archive(path, {
-        "[Content_Types].xml": content_types([
-            ("xl/workbook.bin", "application/vnd.ms-excel.sheet.binary.macroEnabled.main"),
-            ("xl/worksheets/sheet1.bin", "application/vnd.ms-excel.worksheet"),
-        ]),
+        "[Content_Types].xml": content_types(parts),
         "_rels/.rels": relationships([("officeDocument", "xl/workbook.bin")]),
         "xl/_rels/workbook.bin.rels": relationships([("worksheet", "worksheets/sheet1.bin")]),
         "xl/workbook.bin": book,
         "xl/worksheets/sheet1.bin": sheet,
+        **media,
     })
 
 
@@ -213,10 +253,13 @@ def main():
             writer(ROOT / f"{name}.{writer.__name__}", rows, name == "t3-merged")
     xls(ROOT / "t1-header-merged.xls", DATA["t1-header-merged"], True, span=(0, 0, 0, 1))
     xls(ROOT / "t3-header-data-merged.xls", DATA["t3-header-data-merged"], True, span=(0, 1, 0, 0))
+    xls(ROOT / "t0-picture.xls", DATA["t0-revision-history"], False, picture=True)
+    xls(ROOT / "t3-picture.xls", DATA["t1-small"], False, picture=True)
     xls_times(ROOT / "times.xls")
     xlsb(ROOT / "t0-revision-history.xlsb", DATA["t0-revision-history"])
     xlsb(ROOT / "t3-unknown-merges.xlsb", DATA["t1-small"])
     xlsb(ROOT / "t3-wide-unknown-merges.xlsb", DATA["t2-wide"])
+    xlsb(ROOT / "t3-picture.xlsb", DATA["t1-small"], picture=True)
 
 
 if __name__ == "__main__":

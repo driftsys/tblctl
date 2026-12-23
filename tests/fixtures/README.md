@@ -13,17 +13,20 @@ regenerate files.
 
 Each generated file contains one visible sheet named `Data` or one DOCX table.
 
-| File stem                | Formats                    | Content                                                          | Rule | Exact reasons                                  |
-| ------------------------ | -------------------------- | ---------------------------------------------------------------- | ---- | ---------------------------------------------- |
-| `t0-revision-history`    | XLS, XLSX, ODS, DOCX, XLSB | Version, date, author and description, with two revision entries | T0   | `revision history`                             |
-| `t1-small`               | XLS, XLSX, ODS, DOCX       | Two columns and one data row                                     | T1   | Empty array                                    |
-| `t2-wide`                | XLS, XLSX, ODS, DOCX       | Nine columns and one data row                                    | T2   | `columns 9 > 8`                                |
-| `t3-merged`              | XLS, XLSX, ODS, DOCX       | A horizontal merge across the first data row                     | T3   | `merged data cells`                            |
-| `t1-header-merged`       | XLS                        | A horizontal merge in the header only                            | T1   | Empty array                                    |
-| `t3-header-data-merged`  | XLS                        | A vertical merge from the header into the data                   | T3   | `merged data cells`                            |
-| `times`                  | XLS                        | Dates, times of day and durations                                | T1   | Empty array                                    |
-| `t3-wide-unknown-merges` | XLSB                       | The same wide table as `t2-wide`                                 | T3   | `merged cells unknown (XLSB)`, `columns 9 > 8` |
-| `t3-unknown-merges`      | XLSB                       | The same small table as `t1-small`, without merges               | T3   | `merged cells unknown (XLSB)`                  |
+| File stem                | Formats                    | Content                                                          | Rule | Exact reasons                                          |
+| ------------------------ | -------------------------- | ---------------------------------------------------------------- | ---- | ------------------------------------------------------ |
+| `t0-revision-history`    | XLS, XLSX, ODS, DOCX, XLSB | Version, date, author and description, with two revision entries | T0   | `revision history`                                     |
+| `t1-small`               | XLS, XLSX, ODS, DOCX       | Two columns and one data row                                     | T1   | Empty array                                            |
+| `t2-wide`                | XLS, XLSX, ODS, DOCX       | Nine columns and one data row                                    | T2   | `columns 9 > 8`                                        |
+| `t3-merged`              | XLS, XLSX, ODS, DOCX       | A horizontal merge across the first data row                     | T3   | `merged data cells`                                    |
+| `t1-header-merged`       | XLS                        | A horizontal merge in the header only                            | T1   | Empty array                                            |
+| `t3-header-data-merged`  | XLS                        | A vertical merge from the header into the data                   | T3   | `merged data cells`                                    |
+| `times`                  | XLS                        | Dates, times of day and durations                                | T1   | Empty array                                            |
+| `t3-wide-unknown-merges` | XLSB                       | The same wide table as `t2-wide`                                 | T3   | `merged cells unknown (XLSB)`, `columns 9 > 8`         |
+| `t3-unknown-merges`      | XLSB                       | The same small table as `t1-small`, without merges               | T3   | `merged cells unknown (XLSB)`                          |
+| `t0-picture`             | XLS                        | The same table as `t0-revision-history`, with a picture          | T0   | `revision history`                                     |
+| `t3-picture`             | XLS                        | The same small table as `t1-small`, with a picture               | T3   | `images unknown (XLS)`                                 |
+| `t3-picture`             | XLSB                       | The same small table as `t1-small`, with a picture               | T3   | `merged cells unknown (XLSB)`, `images unknown (XLSB)` |
 
 T1 and T2 are unreachable for XLSB with the current reader: every non-skipped
 XLSB table carries the unknown-merge structural reason. The XLSB revision
@@ -62,7 +65,10 @@ compression-library differences. Regenerating unchanged inputs produces
 identical bytes.
 
 - **XLS:** `xlwt` 1.3.0 writes BIFF8 records in an OLE compound file.
-  `write_merge` writes the merged data cells. Each file is 5,632 bytes.
+  `write_merge` writes the merged data cells. Each file is 5,632 bytes. The
+  picture files also have an `MsoDrawingGroup` record, which `generate.py`
+  builds, with one PNG in its picture store. No sheet record places the picture,
+  because `calamine` reads the store only.
 - **XLSX:** Hand-built SpreadsheetML XML with inline strings, workbook and
   worksheet relationships, content types and an `A2:B2` merge when requested.
 - **ODS:** Hand-built OpenDocument 1.2 XML. The first ZIP entry is the
@@ -75,8 +81,9 @@ identical bytes.
   collection, `BrtBundleSh` and `BrtEndBook`. `sheet1.bin` contains sheet
   boundaries, `BrtWsDim`, sheet-data boundaries, `BrtRowHdr` with column spans,
   and `BrtCellSt` with UTF-16LE inline strings. Record identifiers and lengths
-  use BIFF12 variable-length encoding. There are no macros, formulas, images,
-  shared strings or merge records.
+  use BIFF12 variable-length encoding. There are no macros, formulas, shared
+  strings or merge records. `t3-picture.xlsb` also has `xl/media/image1.png`,
+  which no drawing part refers to, because `calamine` reads the folder only.
 
 The XLSB layout follows Microsoft's
 [MS-XLSB specification](https://learn.microsoft.com/en-us/openspecs/office_file_formats/ms-xlsb/acc8aa92-1f02-4167-99f5-84f9f676b95a),
