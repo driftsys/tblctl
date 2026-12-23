@@ -1,5 +1,28 @@
 # Changelog
 
+## [0.3.0] (2026-12-23)
+
+### Bug Fixes
+
+- **import:** write times and durations in a readable form ([#28]) ([82cc887]),
+  closes [#22]
+- **import:** keep an existing page unless --force is given ([#26]) ([a3284aa]),
+  closes [#24]
+
+### Features
+
+- **docs:** add an agent skill for tblctl ([#25]) ([b4683ad])
+
+[0.3.0]: https://github.com/driftsys/tblctl/compare/v0.2.3...v0.3.0
+[82cc887]: https://github.com/driftsys/tblctl/commit/82cc887
+[#28]: https://github.com/driftsys/tblctl/issues/28
+[#22]: https://github.com/driftsys/tblctl/issues/22
+[a3284aa]: https://github.com/driftsys/tblctl/commit/a3284aa
+[#26]: https://github.com/driftsys/tblctl/issues/26
+[#24]: https://github.com/driftsys/tblctl/issues/24
+[b4683ad]: https://github.com/driftsys/tblctl/commit/b4683ad
+[#25]: https://github.com/driftsys/tblctl/issues/25
+
 ## [0.2.3] (2026-12-22)
 
 ### Bug Fixes
