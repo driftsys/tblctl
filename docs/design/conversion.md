@@ -32,20 +32,21 @@ cells, formulas, images, meaningful colour, number of visible sheets).
   reason `merged cells
   unknown (XLSB)` and is T3.
 - Colour is read for XLSX and XLSM only, by `src/colour.rs` with `zip` +
-  `quick-xml` from `xl/styles.xml`, `xl/workbook.xml` (the sheet names), the
-  workbook relationships (to find each sheet part) and the sheet parts. The
-  colour of a data cell is (fill, font) as written, without theme resolution. A
-  gradient fill is the colours of its stops, without the angle and the
-  positions. A row or cell without an `r` attribute takes the next position,
-  numbered as `calamine` numbers it. A `<c>` element without `s` uses style 0. A
-  cell with no `<c>` element uses the row `s` with `customFormat`, else the
-  column style, else style 0. A cell with the colour of style 0 is uncoloured. A
-  link cell (in a `<hyperlink>` range, or with a style based on the built-in
-  Hyperlink or Followed Hyperlink cell style) whose font colour is a link colour
-  (`theme` 10 or 11, or the font colour of those cell styles) takes the font
-  colour of style 0 and keeps its fill. The header is the first row of the used
-  range. The rule is [AD-0006](../decisions/0006-meaningful-colour-rule.md). For
-  XLS, XLSB, ODS and DOCX colour is not detected.
+  `quick-xml` from `xl/styles.xml`, `xl/sharedStrings.xml` (text with several
+  colours), `xl/workbook.xml` (the sheet names), the workbook relationships (to
+  find each sheet part) and the sheet parts. The colour of a data cell is (fill,
+  font) as written, without theme resolution. A gradient fill is the colours of
+  its stops, without the angle and the positions. A row or cell without an `r`
+  attribute takes the next position, numbered as `calamine` numbers it. A `<c>`
+  element without `s` uses style 0. A cell with no `<c>` element uses the row
+  `s` with `customFormat`, else the column style, else style 0. A cell with the
+  colour of style 0 is uncoloured. A link cell (in a `<hyperlink>` range, or
+  with a style based on the built-in Hyperlink or Followed Hyperlink cell style)
+  whose font colour is a link colour (`theme` 10 or 11, or the font colour of
+  those cell styles) takes the font colour of style 0 and keeps its fill. The
+  header is the first row of the used range. The rule is
+  [AD-0006](../decisions/0006-meaningful-colour-rule.md). For XLS, XLSB, ODS and
+  DOCX colour is not detected.
 - Images are detected for XLSX and ODS, and for XLS as described below. In XLSX,
   only the pictures that `calamine` reports (`pictures_with_metadata`) count;
   charts and shapes are not detected as images. In ODS, a sheet holds an image
@@ -105,6 +106,8 @@ Meaningful colour (XLSX and XLSM) is the T3 reason `colour`:
   parity), or that differs between the parities in some columns only. A
   highlighted total row counts.
 - Any conditional format overlapping a data cell.
+- A part of the text of a data cell (rich text) with a font colour other than
+  that of style 0 and of the cell's own style.
 
 Conditional formats are read in both forms: the `sqref` attribute, and the
 `<xm:sqref>` element of the Excel 2010 (`x14`) form in `extLst`. A sheet target
@@ -116,9 +119,8 @@ Limits of the colour reader: number-format colour (`[Red]`) is not detected;
 colour that alternates exactly in every column is read as banding, also when one
 of the columns is a status column; a row band that leaves out a used column can
 give a false T3; colours equal but encoded differently (`rgb` versus `theme`)
-compare as different; colour set on part of a cell's text (rich text) is not
-detected, only the cell style's font colour is; a link cell whose blue font is
-not a link colour (an `rgb` blue set directly) can give a false T3.
+compare as different; a link cell whose blue font is not a link colour (an `rgb`
+blue set directly) can give a false T3.
 
 ## Commands
 
