@@ -51,9 +51,9 @@ ignored.
   column or in none. Any other variation is meaningful, so a highlighted total
   row is meaningful.
 - Colour on a part of the text of a data cell (rich text) is meaningful,
-  whatever the number of data rows, unless it is the colour of the default font
-  or of the cell's own font. A cell whose whole text is one such part counts
-  too.
+  whatever the number of data rows, unless it is automatic, the colour of the
+  default font or the colour of the cell's own font. A cell whose whole text is
+  one such part counts too.
 - A gradient fill is a fill, known by the colours of its stops.
 - A table with meaningful colour is not skipped as a duplicate (T0) of a table
   with the same text.
@@ -73,11 +73,12 @@ ignored.
   row band that leaves out a used column gives a false T3; a link cell whose
   blue font is written as a colour other than a link colour (for example an
   `rgb` blue set directly instead of the Hyperlink cell style) can give a false
-  T3. When a colour part cannot be read, the file is still classified, with no
-  colour detected for the affected sheet (or for the whole file when the
-  workbook, relationships or styles part is unreadable; without the shared
-  strings, only the colour on a part of a text is not detected), so such a table
-  can be T1 or T2.
+  T3, and so can a part of a link in the link colour when the cell's own font
+  has the default colour. When a colour part cannot be read, the file is still
+  classified, with no colour detected for the affected sheet (or for the whole
+  file when the workbook, relationships or styles part is unreadable; without
+  the shared strings, only the colour on a part of a shared text is not
+  detected), so such a table can be T1 or T2.
 - Also accepted: a sheet target that holds `..` is not normalised, so a visible
   sheet with such a target normally cannot be read and the file is reported as
   unreadable.

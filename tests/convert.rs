@@ -1683,11 +1683,18 @@ fn colour_on_a_part_of_a_text_is_t3() {
     let plain = Format::new();
     let red = Format::new().set_font_color(0xFF0000);
     let bold = Format::new().set_bold();
-    for (row, format, rule) in [(1, &red, "t3"), (1, &bold, "t1"), (0, &red, "t1")] {
-        xlsx(&file, &[("S", rows(2))], |wb| {
+    for (count, row, first, last, rule) in [
+        (2, 1, &plain, &red, "t3"),
+        (2, 1, &plain, &bold, "t1"),
+        (2, 0, &plain, &red, "t1"),
+        // One data row, and a text that is one coloured part.
+        (1, 1, &plain, &red, "t3"),
+        (2, 1, &red, &red, "t3"),
+    ] {
+        xlsx(&file, &[("S", rows(count))], |wb| {
             wb.worksheet_from_index(0)
                 .unwrap()
-                .write_rich_string(row, 1, &[(&plain, "item "), (format, "0")])
+                .write_rich_string(row, 1, &[(first, "item "), (last, "0")])
                 .unwrap();
         });
         let (found, reasons) = classify_one(&file);

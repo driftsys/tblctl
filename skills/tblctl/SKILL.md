@@ -14,7 +14,7 @@ form fits: a Markdown table, a CSV file, or a link to the source.
 Markdown page, so it cannot tell that a colour or a merged cell was lost.
 
 **Colour is detected only in XLSX and XLSM.** For XLS, XLSB, ODS and DOCX, for
-cells with a colour from the number format, and for a table whose colours
+cells with a colour from the number format, and for a table whose cell colours
 alternate from row to row, look at the source yourself before you use a Markdown
 table or a CSV file.
 
