@@ -131,7 +131,8 @@ pub fn link_stub(grid: &Grid, source: &Path, out: &Path) -> Result<String> {
 }
 
 /// Whether `text` is only one link stub, as `link_stub` writes it or as a
-/// formatter leaves it: wrapped, or without the `<>` around a path with spaces.
+/// formatter leaves it: wrapped, or without the `<>` around the path. The label
+/// of a stub starts with the name of the file that it links.
 pub fn is_link_stub(text: &str) -> bool {
     if text.lines().any(|l| l.trim().is_empty()) {
         return false;
@@ -145,12 +146,23 @@ pub fn is_link_stub(text: &str) -> bool {
         return false;
     };
     // An unescaped bracket ends the label, so other text can follow it.
-    let label = label.replace("\\[", "").replace("\\]", "");
-    let one_target = match target.strip_prefix('<') {
-        Some(t) => t.strip_suffix('>').is_some_and(|t| !t.contains(['<', '>'])),
-        None => !target.contains(['(', ')', '<', '>']),
-    };
-    label.contains(" rows × ") && !label.contains(['[', ']']) && one_target
+    let plain = label.replace("\\[", "").replace("\\]", "");
+    let label = label.replace("\\[", "[").replace("\\]", "]");
+    let target = target
+        .strip_prefix('<')
+        .and_then(|t| t.strip_suffix('>'))
+        .unwrap_or(target);
+    let name = target.rsplit('/').next().unwrap_or(target);
+    let name = name.replace("%3C", "<").replace("%3E", ">");
+    let name = name.replace("%23", "#").replace("%25", "%");
+    let number = |s: &str| !s.is_empty() && s.chars().all(|c| c.is_ascii_digit());
+    let sized = label
+        .rsplit_once(", ")
+        .and_then(|(_, size)| size.split_once(" rows × "))
+        .is_some_and(|(rows, columns)| number(rows) && number(columns));
+    // `](` in the target is the start of a second link.
+    let one_link = !plain.contains(['[', ']']) && !target.contains("](");
+    sized && one_link && label.starts_with(&format!("{name} — "))
 }
 
 fn absolute(p: &Path) -> Result<PathBuf> {

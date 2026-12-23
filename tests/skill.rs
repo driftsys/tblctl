@@ -105,7 +105,7 @@ fn import_keeps_an_existing_page() {
     let dir = project();
     let page = dir.path().join("docs/spec.md");
     let skill = SKILL.split_whitespace().collect::<Vec<_>>().join(" ");
-    assert!(skill.contains("`import` refuses a page that holds more than one table"));
+    assert!(skill.contains("`import` refuses a page that holds anything else than one table"));
     assert!(skill.contains("`--force` deletes its content"));
     std::fs::write(&page, "# Text to keep\n").unwrap();
     let import = "tblctl import att/limits.xlsx --out docs/spec.md";

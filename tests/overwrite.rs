@@ -47,9 +47,17 @@ fn a_page_with_other_content_is_kept() {
         &format!("Text {LINK}"),
         &format!("{LINK}{LINK}"),
         "[a table with 4 columns](a.xlsx)\n",
-        "[a — S, 6 rows × 4 columns](a.xlsx) and (b)\n",
-        "[a — S, 6 rows × 4 columns](<a.xlsx> and <b>)\n",
-        "[a — S, 6 rows × 4 columns](a.xlsx\n",
+        "[Compare rows × many columns](guide.md)\n",
+        "[a.xlsx — S, 6 rows × many columns](a.xlsx)\n",
+        "[a.xlsx — S, 6 rows × 4 columns](b.xlsx)\n",
+        "[a.xlsx — S, 6 rows × 4 columns](a.xlsx) and (b)\n",
+        "[a.xlsx — S, 6 rows × 4 columns](a.xlsx) keep :)\n",
+        "[a.xlsx — S, 6 rows × 4 columns](a.xlsx Keep this sentence)\n",
+        "[a.xlsx — S, 6 rows × 4 columns](<a.xlsx> and <b>)\n",
+        "[a.xlsx — S, 6 rows × 4 columns](a.xlsx\n",
+        "[a.xlsx — [S, 6 rows × 4 columns](a.xlsx)\n",
+        "[a.xlsx — S], 6 rows × 4 columns](a.xlsx)\n",
+        "[a.xlsx — S, 6 rows ×\n\n4 columns](a.xlsx)\n",
     ] {
         for fixture in ["t1-small.xlsx", "t3-merged.xlsx"] {
             let (out, after) = import(fixture, page, &[]);
@@ -76,11 +84,12 @@ fn a_page_that_is_not_utf8_is_kept() {
 #[test]
 fn an_earlier_import_or_an_empty_file_is_replaced() {
     let bom = format!("\u{feff}{TABLE}");
-    let bare = LINK.replace("../att/a.xlsx", "../att/a b.xlsx");
+    let bom_link = format!("\u{feff}{LINK}");
     let wrapped = LINK.replace("× 4", "×\n4");
-    let spaced = LINK.replace("../att/a.xlsx", "<../att/a b.xlsx>");
     let crlf = TABLE.replace('\n', "\r\n");
-    for before in ["", "\n", TABLE, &crlf, &bom, LINK, &wrapped, &spaced, &bare] {
+    for before in [
+        "", "\n", TABLE, &crlf, &bom, LINK, &wrapped, &bom_link, "\u{feff}",
+    ] {
         for fixture in ["t1-small.xlsx", "t3-merged.xlsx"] {
             let (out, after) = import(fixture, before, &[]);
             assert_eq!(out.status.code(), Some(0), "{before:?}: {out:?}");
@@ -106,28 +115,41 @@ fn the_page_is_kept_with_each_format_option_unless_forced() {
         let forced = [options, &["--force"]].concat();
         let (out, after) = import("t1-small.xlsx", "# Title\n", &forced);
         assert_eq!(out.status.code(), Some(0), "{options:?}: {out:?}");
-        assert!(!after.contains("Title"), "{after}");
+        let start = match options.last() {
+            Some(&"link") => "[t1-small.xlsx",
+            Some(&"--compact") => "| Item | Value |\n|---|---|",
+            _ => "| Item  | Value |",
+        };
+        assert!(after.starts_with(start), "{options:?}: {after}");
         // The output of each option is an earlier import for the next run.
         let (out, _) = import("t1-small.xlsx", &after, options);
         assert_eq!(out.status.code(), Some(0), "{options:?}: {out:?}");
     }
 }
 
-/// A link to a source whose name needs escapes can be written again.
+/// A link to a source with an unusual name can be written again, also after a
+/// formatter has removed the `<>` around the path, as `prim` 0.10.0 does.
 #[test]
 fn a_link_to_an_unusual_file_name_is_replaced() {
-    let dir = TempDir::new().unwrap();
-    let source = dir.path().join("a [1] (b) c.xlsx");
-    std::fs::copy("tests/fixtures/t3-merged.xlsx", &source).unwrap();
-    for _ in 0..2 {
-        Command::cargo_bin("tblctl")
-            .unwrap()
-            .arg("import")
-            .arg(&source)
-            .arg("--out")
-            .arg(dir.path().join("out.md"))
-            .assert()
-            .code(0);
+    for name in ["a b", "a(b)", "a (b) c", "a [1] c", "50% #1 — x, y"] {
+        let dir = TempDir::new().unwrap();
+        let source = dir.path().join(format!("{name}.xlsx"));
+        std::fs::copy("tests/fixtures/t3-merged.xlsx", &source).unwrap();
+        let page = dir.path().join("out.md");
+        for formatted in [false, true, true] {
+            Command::cargo_bin("tblctl")
+                .unwrap()
+                .arg("import")
+                .arg(&source)
+                .arg("--out")
+                .arg(&page)
+                .assert()
+                .code(0);
+            if formatted {
+                let text = std::fs::read_to_string(&page).unwrap();
+                std::fs::write(&page, text.replace("](<", "](").replace(">)", ")")).unwrap();
+            }
+        }
     }
 }
 
@@ -176,6 +198,10 @@ fn the_error_has_a_code_and_a_hint() {
         .as_str()
         .unwrap()
         .contains("earlier import"));
-    assert!(error["hint"].as_str().unwrap().contains("--force"));
+    let hint = error["hint"].as_str().unwrap();
+    assert!(
+        hint.contains("new file") && hint.contains("--force"),
+        "{hint}"
+    );
     assert_eq!(v["summary"]["written"], 0);
 }

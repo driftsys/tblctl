@@ -28,7 +28,8 @@ pub enum Error {
     },
     /// `--out` is the input file.
     SameFile { file: String },
-    /// `--out` is an existing file that is not only one table or link stub.
+    /// `--out` is a Markdown file that is not empty and not only one table or
+    /// link stub.
     OutExists { file: String },
     /// The output file could not be written. `message` names the file.
     WriteFailed { file: String, message: String },

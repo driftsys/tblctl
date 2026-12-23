@@ -86,8 +86,8 @@ padding. `--out` must end in `.md` (Markdown or link) or `.csv` (CSV). `--sheet`
 selects a table when the input has several (a sheet name, `line N` for Markdown,
 `table N` for DOCX). `import` replaces an existing `.md` file only when it is
 empty or holds nothing but one table or one link, as `import` writes it;
-`--force` replaces any file except the input. An existing `.csv` file is always
-replaced. `import` and `export` write their status line
+`--force` replaces any `.md` file except the input. An existing `.csv` file is
+always replaced. `import` and `export` write their status line
 (`T1  markdown a.xlsx#S  -> out.md`) to stderr; their output is the file, so
 stdout stays empty.
 
