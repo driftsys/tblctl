@@ -5,9 +5,10 @@ in Excel, LibreOffice or Word. No office application is needed to regenerate
 them. The files in `calamine/` were saved by office applications (see below).
 `tests/fixtures.rs` runs `tblctl classify --json` on each committed file. It
 checks the exact rule, reasons and dimensions, and for the generated files also
-the target and the summary. For some files it also runs `tblctl import --as csv`
-and checks the cell values. Normal Rust test runs do not use Python or
-regenerate files.
+the target and the summary. For `t3-old-picture-second-sheet.xls` it checks the
+reasons of both tables only. For some files it also runs
+`tblctl import --as csv` and checks the cell values. Normal Rust test runs do
+not use Python or regenerate files.
 
 ## Coverage
 

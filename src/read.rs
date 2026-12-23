@@ -473,38 +473,50 @@ mod xls {
             [&kind.to_le_bytes(), &len.to_le_bytes(), data].concat()
         }
 
-        /// A stream with one sheet that holds `records` before its `EOF`.
-        fn workbook(records: &[Vec<u8>]) -> Vec<u8> {
-            // BOF, BOUND_SHEET with a 4-byte offset, EOF.
-            let start = 4 + 8 + 4u32;
-            [
-                rec(BOF, &[]),
-                rec(BOUND_SHEET, &start.to_le_bytes()),
-                rec(EOF, &[]),
-                rec(BOF, &[]),
-                records.concat(),
-                rec(EOF, &[]),
-            ]
-            .concat()
+        /// A stream with one sheet for each entry of `sheets`, which holds the
+        /// records between the `BOF` and `EOF` of the sheet.
+        fn workbook(sheets: &[&[&[u8]]]) -> Vec<u8> {
+            let (bof, eof) = (rec(BOF, &[]), rec(EOF, &[]));
+            let mut start = bof.len() + 8 * sheets.len() + eof.len();
+            let (mut globals, mut body) = (bof.clone(), Vec::new());
+            for records in sheets {
+                globals.extend(rec(BOUND_SHEET, &(start as u32).to_le_bytes()));
+                let sheet = [&bof[..], &records.concat(), &eof].concat();
+                start += sheet.len();
+                body.extend(sheet);
+            }
+            [globals, eof, body].concat()
         }
 
         #[test]
         fn a_picture_counts_outside_a_chart_only() {
             let (bof, eof, image) = (rec(BOF, &[]), rec(EOF, &[]), rec(IM_DATA, &[1, 2, 3]));
-            assert_eq!(sheets(&workbook(&[])), Some(vec![false]));
-            assert_eq!(
-                sheets(&workbook(std::slice::from_ref(&image))),
-                Some(vec![true])
-            );
-            let chart = [bof, image.clone(), eof];
-            assert_eq!(sheets(&workbook(&chart)), Some(vec![false]));
-            let after = [chart.concat(), image.clone(), image];
-            assert_eq!(sheets(&workbook(&after)), Some(vec![true]));
+            let chart = &[&bof[..], &image, &eof].concat()[..];
+            let nested = &[&bof[..], chart, &image, &eof].concat()[..];
+            let image = &image[..];
+            for (records, found) in [
+                (&[][..], false),
+                (&[image], true),
+                (&[image, image], true),
+                (&[chart], false),
+                (&[nested], false),
+                (&[chart, image], true),
+                (&[image, chart], true),
+            ] {
+                assert_eq!(sheets(&workbook(&[records])), Some(vec![found]));
+            }
+        }
+
+        #[test]
+        fn a_picture_marks_only_its_own_sheet() {
+            let image = rec(IM_DATA, &[1, 2, 3]);
+            let stream = workbook(&[&[], &[&image], &[]]);
+            assert_eq!(sheets(&stream), Some(vec![false, true, false]));
         }
 
         #[test]
         fn a_damaged_stream_gives_no_answer() {
-            let good = workbook(&[rec(IM_DATA, &[1, 2, 3])]);
+            let good = workbook(&[&[&rec(IM_DATA, &[1, 2, 3])]]);
             for len in 0..good.len() {
                 assert_eq!(sheets(&good[..len]), None, "{len} bytes");
             }

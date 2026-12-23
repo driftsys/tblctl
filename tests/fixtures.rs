@@ -152,6 +152,25 @@ fn a_picture_in_an_old_xls_record_marks_its_sheet() {
     classify("t1-hidden-old-picture.xls", "t1", "markdown", &[], 1, 2);
 }
 
+/// The sheet does not start with a `BOF` record here. calamine still reads its cells.
+#[test]
+fn an_xls_file_that_cannot_be_searched_has_unknown_images() {
+    let mut file = include_bytes!("fixtures/t1-small.xls").to_vec();
+    let bof = file.windows(2).rposition(|w| w == [0x09, 0x08]).unwrap();
+    file[bof] = 0xFF;
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("damaged.xls");
+    std::fs::write(&path, file).unwrap();
+    classify(
+        path.to_str().unwrap(),
+        "t3",
+        "link",
+        &["images unknown (XLS)"],
+        1,
+        2,
+    );
+}
+
 /// The reasons of each table of an XLS file with two visible sheets.
 fn reasons_of_two_sheets(file: &[u8]) -> [Value; 2] {
     let dir = tempfile::tempdir().unwrap();
