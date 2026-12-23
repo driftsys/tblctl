@@ -107,7 +107,7 @@ Meaningful colour (XLSX and XLSM) is the T3 reason `colour`:
   highlighted total row counts.
 - Any conditional format overlapping a data cell.
 - A part of the text of a data cell (rich text) with a font colour other than
-  that of style 0 and of the cell's own style.
+  that of style 0 and of the cell's own style, whatever the number of data rows.
 
 Conditional formats are read in both forms: the `sqref` attribute, and the
 `<xm:sqref>` element of the Excel 2010 (`x14`) form in `extLst`. A sheet target
@@ -116,11 +116,11 @@ visible sheet with such a target normally cannot be read and the file is
 reported as unreadable.
 
 Limits of the colour reader: number-format colour (`[Red]`) is not detected;
-colour that alternates exactly in every column is read as banding, also when one
-of the columns is a status column; a row band that leaves out a used column can
-give a false T3; colours equal but encoded differently (`rgb` versus `theme`)
-compare as different; a link cell whose blue font is not a link colour (an `rgb`
-blue set directly) can give a false T3.
+cell colour that alternates exactly in every column is read as banding, also
+when one of the columns is a status column; a row band that leaves out a used
+column can give a false T3; colours equal but encoded differently (`rgb` versus
+`theme`) compare as different; a link cell whose blue font is not a link colour
+(an `rgb` blue set directly) can give a false T3.
 
 ## Commands
 
