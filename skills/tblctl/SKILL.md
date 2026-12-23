@@ -13,8 +13,9 @@ form fits: a Markdown table, a CSV file, or a link to the source.
 **Classify the source before you write anything.** `check` reads only the
 Markdown page, so it cannot tell that a colour or a merged cell was lost.
 
-**Colour is detected only in XLSX and XLSM.** For XLS, XLSB, ODS and DOCX, look
-at the source yourself before you use a Markdown table or a CSV file.
+**Colour is detected only in XLSX and XLSM, and only for whole cells.** For XLS,
+XLSB, ODS and DOCX, and for cells with text in several colours, look at the
+source yourself before you use a Markdown table or a CSV file.
 
 **`import` replaces the file given with `--out`.** Never give it an existing
 page: write a new file, then edit the page.
@@ -48,12 +49,12 @@ If the source has several tables, choose one with `--sheet`, by the name that
 
 ## Use the rule
 
-| Rule | Meaning                                    | What to do                                                                                                   |
-| ---- | ------------------------------------------ | ------------------------------------------------------------------------------------------------------------ |
-| `T0` | Empty, duplicate or revision history       | Leave the table out and tell the user. Do not import a duplicate: `import` does not detect it and writes it. |
-| `T1` | Fits in Markdown                           | Copy the table into the page, then delete the imported file.                                                 |
-| `T2` | Too large for a page                       | Keep the `.csv` file, and link it from the page with its number of rows and columns.                         |
-| `T3` | Would lose something, or cannot be decided | Copy the link line into the page, then delete the imported file. Tell the user the reason.                   |
+| Rule | Meaning                                    | What to do                                                                                 |
+| ---- | ------------------------------------------ | ------------------------------------------------------------------------------------------ |
+| `T0` | Empty, duplicate or revision history       | Leave the table out and tell the user. Do not import a duplicate: `import` can write it.   |
+| `T1` | Fits in Markdown                           | Copy the table into the page, then delete the imported file.                               |
+| `T2` | Too large for a page                       | Keep the `.csv` file, and link it from the page with its number of rows and columns.       |
+| `T3` | Would lose something, or cannot be decided | Copy the link line into the page, then delete the imported file. Tell the user the reason. |
 
 - **`T3` with `colour` as the only reason:** a Markdown table is possible when
   the text says what the colours say, for example `Yes (failed)`. Ask the user
@@ -63,7 +64,8 @@ If the source has several tables, choose one with `--sheet`, by the name that
 - **`FAIL` from `check`:** the table is over a limit: 30 rows, 8 columns or 120
   characters in a cell. Move it to a CSV file and link it: `import` also reads a
   Markdown page. Raise a limit with `--max-rows`, `--max-cols` or `--max-cell`
-  only when the project uses that limit, and then in every command.
+  only when the project uses that limit, and then in `classify`, `import` and
+  `check`.
 - **`REVIEW` from `check`:** look at the table and report what you decided.
   `check` exits 0 for a `REVIEW`, but 1 with `--strict`, which a CI job can use.
 

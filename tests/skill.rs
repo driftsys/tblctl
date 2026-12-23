@@ -114,6 +114,37 @@ fn import_replaces_an_existing_page() {
     assert!(!std::fs::read_to_string(&page).unwrap().contains("keep"));
 }
 
+/// A `T2` table needs the `.csv` path that the skill gives.
+#[test]
+fn a_large_table_needs_the_csv_path() {
+    let dir = project();
+    let source = dir.path().join("att/limits.xlsx");
+    std::fs::copy("tests/fixtures/t2-wide.xlsx", source).unwrap();
+    let import = "tblctl import att/limits.xlsx";
+    assert!(SKILL.contains("For the rule `T2`, use `--out docs/limits.csv`."));
+    let (code, _) = run(dir.path(), &format!("{import} --out docs/limits.csv"));
+    assert_eq!(code, 0);
+    let (code, _) = run(dir.path(), &format!("{import} --out docs/limits.md"));
+    assert_eq!(code, 2);
+}
+
+/// `import` writes a table that `classify` reports as a duplicate.
+#[test]
+fn import_writes_a_duplicate() {
+    let dir = project();
+    std::fs::copy(
+        "tests/fixtures/t1-small.xlsx",
+        dir.path().join("att/b.xlsx"),
+    )
+    .unwrap();
+    let (_, out) = run(dir.path(), "tblctl classify att/limits.xlsx att/b.xlsx");
+    assert!(out.contains("duplicate of att/limits.xlsx"), "{out}");
+    let (code, _) = run(dir.path(), "tblctl import att/b.xlsx --out docs/b.md");
+    assert_eq!(code, 0);
+    assert!(dir.path().join("docs/b.md").exists());
+    assert!(SKILL.contains("Do not import a duplicate: `import` can write it."));
+}
+
 #[test]
 fn rules_and_limits_match_the_tool() {
     let mut real: Vec<String> = Vec::new();
