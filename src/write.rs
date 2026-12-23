@@ -130,6 +130,49 @@ pub fn link_stub(grid: &Grid, source: &Path, out: &Path) -> Result<String> {
     ))
 }
 
+/// Whether `text` is only one link stub, as `link_stub` writes it; a formatter
+/// can have wrapped it. The label of a stub starts with the name of the file
+/// that it links. A path that needs `<>` and has lost them is not a stub: the
+/// end of such a link is unknown, so text after it could be lost.
+pub fn is_link_stub(text: &str) -> bool {
+    if text.lines().any(|l| l.trim().is_empty()) {
+        return false;
+    }
+    let text = text.split_whitespace().collect::<Vec<_>>().join(" ");
+    let Some((label, target)) = text
+        .strip_prefix('[')
+        .and_then(|t| t.strip_suffix(')'))
+        .and_then(|t| t.split_once(" columns]("))
+    else {
+        return false;
+    };
+    // An unescaped bracket ends the label, so other text can follow it. A
+    // backslash that is itself escaped does not escape the bracket after it.
+    let mut escaped = false;
+    let bare_bracket = label.chars().any(|c| {
+        let bare = !escaped && matches!(c, '[' | ']');
+        escaped = c == '\\' && !escaped;
+        bare
+    });
+    let label = label.replace("\\[", "[").replace("\\]", "]");
+    let (target, ends) = match target.strip_prefix('<') {
+        Some(t) => match t.strip_suffix('>') {
+            Some(t) => (t, !t.contains(['<', '>'])),
+            None => return false,
+        },
+        None => (target, !target.contains([' ', '(', ')', '<', '>'])),
+    };
+    let name = target.rsplit('/').next().unwrap_or(target);
+    let name = name.replace("%3C", "<").replace("%3E", ">");
+    let name = name.replace("%23", "#").replace("%25", "%");
+    let number = |s: &str| !s.is_empty() && s.chars().all(|c| c.is_ascii_digit());
+    let sized = label
+        .rsplit_once(", ")
+        .and_then(|(_, size)| size.split_once(" rows × "))
+        .is_some_and(|(rows, columns)| number(rows) && number(columns));
+    sized && ends && !bare_bracket && label.starts_with(&format!("{name} — "))
+}
+
 fn absolute(p: &Path) -> Result<PathBuf> {
     let p = if p.is_absolute() {
         p.to_path_buf()

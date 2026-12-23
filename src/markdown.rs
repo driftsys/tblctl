@@ -417,6 +417,13 @@ fn indent(line: &str) -> usize {
     col
 }
 
+/// Whether `text` is only one table: it starts on line 1, each line starts with
+/// a pipe, and no other table follows.
+pub fn is_one_table(text: &str) -> bool {
+    text.lines().all(|l| l.trim_start().starts_with('|'))
+        && matches!(tables(text).as_slice(), [table] if table.line == 1)
+}
+
 /// Returns the fence character, the fence length and the text after the
 /// fence, if `line` opens or closes a fenced code block.
 fn fence_marker(line: &str) -> Option<(char, usize, &str)> {

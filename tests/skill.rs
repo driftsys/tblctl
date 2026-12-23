@@ -99,18 +99,19 @@ fn commands_and_options_in_the_skill_exist() {
     }
 }
 
-/// `import` replaces the whole page, as the skill warns.
+/// `import` keeps an existing page, as the skill says, and `--force` does not.
 #[test]
-fn import_replaces_an_existing_page() {
+fn import_keeps_an_existing_page() {
     let dir = project();
     let page = dir.path().join("docs/spec.md");
-    assert!(SKILL.contains("**`import` replaces the file given with `--out`.**"));
+    let skill = SKILL.split_whitespace().collect::<Vec<_>>().join(" ");
+    assert!(skill.contains("`import` refuses a page that holds anything else than one table"));
+    assert!(skill.contains("`--force` deletes its content"));
     std::fs::write(&page, "# Text to keep\n").unwrap();
-    let (code, _) = run(
-        dir.path(),
-        "tblctl import att/limits.xlsx --out docs/spec.md",
-    );
-    assert_eq!(code, 0);
+    let import = "tblctl import att/limits.xlsx --out docs/spec.md";
+    assert_eq!(run(dir.path(), import).0, 2);
+    assert!(std::fs::read_to_string(&page).unwrap().contains("keep"));
+    assert_eq!(run(dir.path(), &format!("{import} --force")).0, 0);
     assert!(!std::fs::read_to_string(&page).unwrap().contains("keep"));
 }
 

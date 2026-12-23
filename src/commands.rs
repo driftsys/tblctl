@@ -153,12 +153,18 @@ struct Imported {
     reasons: Vec<String>,
 }
 
+/// Where `import` writes, and whether it replaces a page with other content.
+pub struct Out<'a> {
+    pub path: &'a Path,
+    pub force: bool,
+}
+
 /// Imports one table from `file` in the format its rule selects, or in
 /// `forced` when `--as` is given.
 pub fn import(
     file: &Path,
     sheet: Option<&str>,
-    out: &Path,
+    out: &Out,
     forced: Option<Target>,
     align: bool,
     limits: &Limits,
@@ -201,11 +207,12 @@ pub fn import(
 fn import_table(
     file: &Path,
     sheet: Option<&str>,
-    out: &Path,
+    out: &Out,
     forced: Option<Target>,
     align: bool,
     limits: &Limits,
 ) -> Result<Imported, Error> {
+    let Out { path: out, force } = *out;
     let out_name = out.display().to_string();
     if same_file(file, out) {
         return Err(Error::SameFile { file: out_name });
@@ -253,6 +260,9 @@ fn import_table(
             expected,
         });
     }
+    if expected == "md" && !force && has_other_content(out) {
+        return Err(Error::OutExists { file: out_name });
+    }
     let write_failed = |err: String| Error::WriteFailed {
         file: out_name.clone(),
         message: format!("{out_name}: {err}"),
@@ -268,6 +278,15 @@ fn import_table(
     std::fs::write(out, body).map_err(|e| write_failed(e.to_string()))?;
     imported.out = Some(out_name);
     Ok(imported)
+}
+
+/// Whether `out` is a file that is not empty and not one table or link stub.
+fn has_other_content(out: &Path) -> bool {
+    out.is_file()
+        && !std::fs::read_to_string(out).is_ok_and(|text| {
+            let text = text.trim_start_matches('\u{feff}').trim();
+            text.is_empty() || write::is_link_stub(text) || crate::markdown::is_one_table(text)
+        })
 }
 
 fn same_file(a: &Path, b: &Path) -> bool {
