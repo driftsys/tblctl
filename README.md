@@ -63,12 +63,12 @@ tblctl export docs/limits.md --out limits.xlsx
 
 Rules, first match wins:
 
-| Rule | Target   | When                                                                                  |
-| ---- | -------- | ------------------------------------------------------------------------------------- |
-| T0   | skip     | empty, duplicate of an earlier table (unless it has colour), or a revision history    |
-| T1   | Markdown | within the size limits, one visible sheet, no merged data cells, no images, no colour |
-| T2   | CSV      | larger, one visible sheet, no merged data cells, no images, no colour, no formulas    |
-| T3   | link     | everything else: a one-line link to the source with sheet and size                    |
+| Rule | Target   | When                                                                                                 |
+| ---- | -------- | ---------------------------------------------------------------------------------------------------- |
+| T0   | skip     | empty, duplicate of an earlier table (a table with meaningful colour is kept), or a revision history |
+| T1   | Markdown | within the size limits, one visible sheet, no merged data cells, no images, no colour                |
+| T2   | CSV      | larger, one visible sheet, no merged data cells, no images, no colour, no formulas                   |
+| T3   | link     | everything else: a one-line link to the source with sheet and size                                   |
 
 `classify` prints one line per table and a summary line, except when no input
 could be read:

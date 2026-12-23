@@ -14,9 +14,9 @@ form fits: a Markdown table, a CSV file, or a link to the source.
 Markdown page, so it cannot tell that a colour or a merged cell was lost.
 
 **Colour is detected only in XLSX and XLSM, and only for whole cells.** For XLS,
-XLSB, ODS and DOCX, for cells with text in several colours, and for a table
-whose colours alternate from row to row, look at the source yourself before you
-use a Markdown table or a CSV file.
+XLSB, ODS and DOCX, for cells with text in several colours or a colour from the
+number format, and for a table whose colours alternate from row to row, look at
+the source yourself before you use a Markdown table or a CSV file.
 
 **`import` writes a whole file. It does not insert into a page.** Give `--out` a
 new file, then edit the page. `import` refuses a page that holds anything else

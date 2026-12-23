@@ -438,6 +438,7 @@ mod tests {
             (r"ab.xlsx — S", "a%5Cb.xlsx", false),
             (r"ab.xlsx — S", r"a\b.xlsx", false),
             (r"a\\[1\].xlsx — S", r"a\[1].xlsx", false),
+            (r"a.xlsx — S\\[1\]", "a.xlsx", false),
             ("Keep this. a.xlsx — S", "a.xlsx", false),
             ("a.xlsx Keep this. S", "a.xlsx", false),
         ] {
