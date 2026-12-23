@@ -118,6 +118,36 @@ def xls(path, rows, merged, span=(1, 1, 0, 1), picture=False):
     book.save(str(path))
 
 
+def bitmap():
+    """An 8x8 red 24-bit BMP."""
+    pixels = b"\0\0\xff" * 64
+    header = pack("<IiiHHIIiiII", 40, 8, 8, 1, 24, 0, len(pixels), 0, 0, 0, 0)
+    return b"BM" + pack("<IHHI", 54 + len(pixels), 0, 0, 54) + header + pixels
+
+
+def xls_old_picture(path, hidden=False, stream="Workbook"):
+    """A picture in the older ImData record, which xlwt writes after the cells
+    of the sheet. `hidden` puts it on a hidden second sheet."""
+    book = xlwt.Workbook()
+    sheet = book.add_sheet("Data")
+    for r, row in enumerate(DATA["t1-small"]):
+        for c, value in enumerate(row):
+            sheet.write(r, c, value)
+    if hidden:
+        sheet = book.add_sheet("Hidden")
+        sheet.visibility = 1
+    sheet.insert_bitmap_data(bitmap(), 4, 0)
+    book.save(str(path))
+    if stream != "Workbook":
+        # The directory entry holds the name (64 bytes) and its length with the
+        # final zero, in bytes.
+        data = path.read_bytes()
+        at = data.index("Workbook".encode("utf-16le"))
+        name = stream.encode("utf-16le")
+        entry = name.ljust(64, b"\0") + pack("<H", len(name) + 2)
+        path.write_bytes(data[:at] + entry + data[at + 66 :])
+
+
 def xls_times(path):
     """Dates, times of day and durations as numbers with a number format."""
     book = xlwt.Workbook(encoding="utf-8")
@@ -258,6 +288,9 @@ def main():
     xls(ROOT / "t3-header-data-merged.xls", DATA["t3-header-data-merged"], True, span=(0, 1, 0, 0))
     xls(ROOT / "t0-picture.xls", DATA["t0-revision-history"], False, picture=True)
     xls(ROOT / "t3-picture.xls", DATA["t1-small"], False, picture=True)
+    xls_old_picture(ROOT / "t3-old-picture.xls")
+    xls_old_picture(ROOT / "t3-old-picture-book.xls", stream="Book")
+    xls_old_picture(ROOT / "t1-hidden-old-picture.xls", hidden=True)
     xls_times(ROOT / "times.xls")
     xlsb(ROOT / "t0-revision-history.xlsb", DATA["t0-revision-history"])
     xlsb(ROOT / "t3-unknown-merges.xlsb", DATA["t1-small"])

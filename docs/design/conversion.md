@@ -51,10 +51,13 @@ cells, formulas, images, meaningful colour, number of visible sheets).
   `content.xml` has a `draw:frame` with a `draw:image` and no `draw:object` or
   `draw:object-ole` (a chart or OLE object keeps its preview in a `draw:image`
   and is not counted). In XLS and XLSB files `calamine` lists the workbook's
-  pictures (`pictures`) but not the sheet that holds each one. A workbook with
-  no pictures has no images. In one that holds pictures, every table that T0
-  does not skip gets the reason `images unknown (XLS)` or
-  `images unknown (XLSB)` and is T3.
+  pictures (`pictures`) but not the sheet that holds each one. In a workbook
+  that holds pictures, every table that T0 does not skip gets the reason
+  `images unknown (XLS)` or `images unknown (XLSB)` and is T3. `calamine` does
+  not list a picture in the `ImData` record (Excel 5 and 95, `xlwt`).
+  `src/read.rs` finds these with the `cfb` crate and names their sheet, so only
+  that sheet has the reason `images`. A chart in the sheet is not searched. An
+  XLS file that cannot be searched gets `images unknown (XLS)`.
 - Dates are written as `YYYY-MM-DD`, or `YYYY-MM-DD HH:MM:SS` when the time is
   not midnight, for XLSX, XLS and XLSB dates and ODS ISO dates alike. A time of
   day without a date, and a duration, are written as `HH:MM:SS`, with `.mmm`

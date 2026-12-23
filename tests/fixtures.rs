@@ -139,6 +139,34 @@ fn an_xls_or_xlsb_workbook_with_a_picture_has_unknown_images() {
     );
 }
 
+/// `Book` is the stream name of Excel 5 and 95.
+#[test]
+fn a_picture_in_an_old_xls_record_marks_its_sheet() {
+    for name in ["t3-old-picture.xls", "t3-old-picture-book.xls"] {
+        classify(name, "t3", "link", &["images"], 1, 2);
+    }
+    classify("t1-hidden-old-picture.xls", "t1", "markdown", &[], 1, 2);
+}
+
+/// The sheet does not start with a `BOF` record here. calamine still reads its cells.
+#[test]
+fn an_xls_file_that_cannot_be_searched_has_unknown_images() {
+    let mut file = include_bytes!("fixtures/t1-small.xls").to_vec();
+    let bof = file.windows(2).rposition(|w| w == [0x09, 0x08]).unwrap();
+    file[bof] = 0xFF;
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("damaged.xls");
+    std::fs::write(&path, file).unwrap();
+    classify(
+        path.to_str().unwrap(),
+        "t3",
+        "link",
+        &["images unknown (XLS)"],
+        1,
+        2,
+    );
+}
+
 #[test]
 fn a_revision_history_with_a_picture_is_skipped() {
     let file = include_bytes!("fixtures/t0-picture.xls");

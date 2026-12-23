@@ -6,6 +6,7 @@ use crate::markdown;
 use crate::table::{Facts, Grid};
 use anyhow::{Context, Result};
 use calamine::{Data, Dimensions, Reader, SheetType, SheetVisible, Sheets};
+use std::collections::HashSet;
 use std::io::Read as _;
 use std::path::Path;
 
@@ -251,10 +252,21 @@ fn workbook_tables(path: &Path, file: &str) -> Result<Vec<Grid>> {
         _ => Default::default(),
     };
     // calamine reports picture positions for XLSX only. For XLS and XLSB it
-    // lists the workbook's pictures without their sheet, so a workbook with
-    // no pictures has no images, and one with pictures cannot say which
-    // sheet holds them.
-    let images_unknown = images_unknown(&wb);
+    // lists the workbook's pictures without their sheet, so one with pictures
+    // cannot say which sheet holds them. It does not list the pictures of
+    // older XLS records, which `xls` finds with their sheet.
+    let mut images_unknown = images_unknown(&wb);
+    let mut old_pictures = HashSet::new();
+    if let Sheets::Xls(_) = wb {
+        let sheets = wb.sheets_metadata();
+        match xls::old_pictures(path).filter(|found| found.len() == sheets.len()) {
+            Some(found) => {
+                let named = sheets.iter().zip(found).filter(|(_, found)| *found);
+                old_pictures.extend(named.map(|(s, _)| s.name.clone()));
+            }
+            None => images_unknown = Some("XLS"),
+        }
+    }
     let colours = match wb {
         Sheets::Xlsx(_) => colour::xlsx_meaningful(path),
         _ => Default::default(),
@@ -319,7 +331,8 @@ fn workbook_tables(path: &Path, file: &str) -> Result<Vec<Grid>> {
                 formulas,
                 images: any_unmatched_picture
                     || pictures.iter().any(|p| p == name)
-                    || ods_content.images.contains(name),
+                    || ods_content.images.contains(name)
+                    || old_pictures.contains(name),
                 images_unknown,
                 colour: match (colours.get(name), range.start(), range.end()) {
                     (Some(c), Some(start), Some(end)) => c.meaningful(start, end),
@@ -377,6 +390,137 @@ fn images_unknown<RS: std::io::Read + std::io::Seek>(wb: &Sheets<RS>) -> Option<
 
 fn has_pictures(pictures: Option<Vec<(String, Vec<u8>)>>) -> bool {
     pictures.is_some_and(|p| !p.is_empty())
+}
+
+/// Pictures in the `ImData` record of an XLS file. Excel 97 and later store
+/// pictures in `MsoDrawingGroup`, which calamine reads.
+mod xls {
+    use std::io::Read as _;
+    use std::path::Path;
+
+    const EOF: u16 = 0x000A;
+    const IM_DATA: u16 = 0x007F;
+    const BOUND_SHEET: u16 = 0x0085;
+    const BOF: u16 = 0x0809;
+
+    /// For each sheet in workbook order, whether it holds such a picture.
+    /// `None` when the file cannot be read.
+    pub fn old_pictures(path: &Path) -> Option<Vec<bool>> {
+        let mut file = cfb::open(path).ok()?;
+        // Excel 5 and 95 name the stream `Book`.
+        let mut stream = file
+            .open_stream("/Workbook")
+            .or_else(|_| file.open_stream("/Book"))
+            .ok()?;
+        let mut bytes = Vec::new();
+        stream.read_to_end(&mut bytes).ok()?;
+        sheets(&bytes)
+    }
+
+    fn sheets(stream: &[u8]) -> Option<Vec<bool>> {
+        let mut out = Vec::new();
+        let mut at = 0;
+        loop {
+            let (kind, data) = record(stream, &mut at)?;
+            match kind {
+                EOF => return Some(out),
+                BOUND_SHEET => {
+                    let start = u32::from_le_bytes(data.get(..4)?.try_into().ok()?);
+                    out.push(sheet(stream, start as usize)?);
+                }
+                _ => {}
+            }
+        }
+    }
+
+    /// Reads the sheet that starts at `at`. A chart in it has its own `BOF` and
+    /// `EOF`, and an image inside is part of the chart.
+    fn sheet(stream: &[u8], mut at: usize) -> Option<bool> {
+        if record(stream, &mut at)?.0 != BOF {
+            return None;
+        }
+        let mut depth = 1;
+        let mut found = false;
+        while depth > 0 {
+            match record(stream, &mut at)?.0 {
+                BOF => depth += 1,
+                EOF => depth -= 1,
+                IM_DATA if depth == 1 => found = true,
+                _ => {}
+            }
+        }
+        Some(found)
+    }
+
+    /// The type and data of the record at `at`, which moves to the next one.
+    fn record<'a>(stream: &'a [u8], at: &mut usize) -> Option<(u16, &'a [u8])> {
+        let head = stream.get(*at..)?.get(..4)?;
+        let start = *at + 4;
+        let end = start + usize::from(u16::from_le_bytes([head[2], head[3]]));
+        *at = end;
+        Some((
+            u16::from_le_bytes([head[0], head[1]]),
+            stream.get(start..end)?,
+        ))
+    }
+
+    #[cfg(test)]
+    mod tests {
+        use super::*;
+
+        fn rec(kind: u16, data: &[u8]) -> Vec<u8> {
+            let len = data.len() as u16;
+            [&kind.to_le_bytes(), &len.to_le_bytes(), data].concat()
+        }
+
+        /// A stream with one sheet that holds `records` before its `EOF`.
+        fn workbook(records: &[Vec<u8>]) -> Vec<u8> {
+            // BOF, BOUND_SHEET with a 4-byte offset, EOF.
+            let start = 4 + 8 + 4u32;
+            [
+                rec(BOF, &[]),
+                rec(BOUND_SHEET, &start.to_le_bytes()),
+                rec(EOF, &[]),
+                rec(BOF, &[]),
+                records.concat(),
+                rec(EOF, &[]),
+            ]
+            .concat()
+        }
+
+        #[test]
+        fn a_picture_counts_outside_a_chart_only() {
+            let (bof, eof, image) = (rec(BOF, &[]), rec(EOF, &[]), rec(IM_DATA, &[1, 2, 3]));
+            assert_eq!(sheets(&workbook(&[])), Some(vec![false]));
+            assert_eq!(
+                sheets(&workbook(std::slice::from_ref(&image))),
+                Some(vec![true])
+            );
+            let chart = [bof, image.clone(), eof];
+            assert_eq!(sheets(&workbook(&chart)), Some(vec![false]));
+            let after = [chart.concat(), image];
+            assert_eq!(sheets(&workbook(&after)), Some(vec![true]));
+        }
+
+        #[test]
+        fn a_damaged_stream_gives_no_answer() {
+            let good = workbook(&[rec(IM_DATA, &[1, 2, 3])]);
+            for len in 0..good.len() {
+                assert_eq!(sheets(&good[..len]), None, "{len} bytes");
+            }
+            for start in [4u32, 0xFFFF_FFFF] {
+                let mut bad = good.clone();
+                bad[8..12].copy_from_slice(&start.to_le_bytes());
+                assert_eq!(sheets(&bad), None, "sheet at {start}");
+            }
+        }
+
+        #[test]
+        fn a_file_that_is_not_a_compound_file_gives_no_answer() {
+            let file = Path::new(env!("CARGO_MANIFEST_DIR")).join("Cargo.toml");
+            assert_eq!(old_pictures(&file), None);
+        }
+    }
 }
 
 mod ods {

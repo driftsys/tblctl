@@ -27,6 +27,9 @@ Each generated file contains one visible sheet named `Data` or one DOCX table.
 | `t0-picture`             | XLS                        | The same table as `t0-revision-history`, with a picture          | T0   | `revision history`                                     |
 | `t3-picture`             | XLS                        | The same small table as `t1-small`, with a picture               | T3   | `images unknown (XLS)`                                 |
 | `t3-picture`             | XLSB                       | The same small table as `t1-small`, with a picture               | T3   | `merged cells unknown (XLSB)`, `images unknown (XLSB)` |
+| `t3-old-picture`         | XLS                        | `t1-small` with a picture in an `ImData` record                  | T3   | `images`                                               |
+| `t3-old-picture-book`    | XLS                        | The same, with the stream name of Excel 5 and 95                 | T3   | `images`                                               |
+| `t1-hidden-old-picture`  | XLS                        | `t1-small`, with such a picture on a hidden sheet                | T1   | Empty array                                            |
 
 T1 and T2 are unreachable for XLSB with the current reader: every non-skipped
 XLSB table carries the unknown-merge structural reason. The XLSB revision
@@ -68,7 +71,10 @@ identical bytes.
   `write_merge` writes the merged data cells. Each file is 5,632 bytes. The
   picture files also have an `MsoDrawingGroup` record, which `generate.py`
   builds, with one PNG in its picture store. No sheet record places the picture,
-  because `calamine` reads the store only.
+  because `calamine` reads the store only. In the `old-picture` files `xlwt`
+  writes the picture itself, in an `ImData` record of the sheet. For
+  `t3-old-picture-book.xls`, `generate.py` then renames the `Workbook` stream to
+  `Book`; the records stay BIFF8.
 - **XLSX:** Hand-built SpreadsheetML XML with inline strings, workbook and
   worksheet relationships, content types and an `A2:B2` merge when requested.
 - **ODS:** Hand-built OpenDocument 1.2 XML. The first ZIP entry is the
