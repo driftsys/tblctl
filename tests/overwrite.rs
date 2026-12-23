@@ -57,6 +57,9 @@ fn a_page_with_other_content_is_kept() {
         "[a.xlsx — S, 6 rows × 4 columns](<a.xlsx>) Text (see <docs/a.xlsx>)\n",
         // `prim` 0.10.0 removes the `<>` that this path needs.
         "[a b.xlsx — S, 6 rows × 4 columns](a b.xlsx)\n",
+        // Two backslashes are one literal backslash: the bracket is not escaped.
+        "[a.xlsx — \\\\] Keep this text, 6 rows × 4 columns](a.xlsx)\n",
+        "[a.xlsx — \\\\[b, 6 rows × 4 columns](a.xlsx)\n",
         "[a.xlsx — S, many rows × 4 columns](a.xlsx)\n",
         "[a.xlsx — S, 6 rows × 4 columns](<a.xlsx> and <b>)\n",
         "[a.xlsx — S, 6 rows × 4 columns](a.xlsx\n",

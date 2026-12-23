@@ -146,8 +146,14 @@ pub fn is_link_stub(text: &str) -> bool {
     else {
         return false;
     };
-    // An unescaped bracket ends the label, so other text can follow it.
-    let plain = label.replace("\\[", "").replace("\\]", "");
+    // An unescaped bracket ends the label, so other text can follow it. A
+    // backslash that is itself escaped does not escape the bracket after it.
+    let mut escaped = false;
+    let bare_bracket = label.chars().any(|c| {
+        let bare = !escaped && matches!(c, '[' | ']');
+        escaped = c == '\\' && !escaped;
+        bare
+    });
     let label = label.replace("\\[", "[").replace("\\]", "]");
     let (target, ends) = match target.strip_prefix('<') {
         Some(t) => match t.strip_suffix('>') {
@@ -164,7 +170,7 @@ pub fn is_link_stub(text: &str) -> bool {
         .rsplit_once(", ")
         .and_then(|(_, size)| size.split_once(" rows × "))
         .is_some_and(|(rows, columns)| number(rows) && number(columns));
-    sized && ends && !plain.contains(['[', ']']) && label.starts_with(&format!("{name} — "))
+    sized && ends && !bare_bracket && label.starts_with(&format!("{name} — "))
 }
 
 fn absolute(p: &Path) -> Result<PathBuf> {
