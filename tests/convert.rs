@@ -324,6 +324,38 @@ fn export_rejects_workbook_input_and_unreadable_files_exit_2() {
 }
 
 #[test]
+fn xlsx_times_and_durations_import_as_hours_minutes_and_seconds() {
+    let d = tempfile::tempdir().unwrap();
+    let x = d.path().join("a.xlsx");
+    let cases = [
+        ("yyyy-mm-dd hh:mm:ss", 44197.0 + 37230.0 / 86400.0),
+        ("hh:mm", 8.5 / 24.0),
+        ("[h]:mm:ss", 10.632060185185185),
+        ("[h]:mm", 0.0625),
+    ];
+    xlsx(&x, &[], |wb| {
+        let ws = wb.add_worksheet();
+        ws.write_string(0, 0, "Value").unwrap();
+        for (row, (format, value)) in (1..).zip(cases) {
+            let format = Format::new().set_num_format(format);
+            ws.write_number_with_format(row, 0, value, &format).unwrap();
+        }
+    });
+    let out = d.path().join("a.csv");
+    tblctl()
+        .args(["import", "--as", "csv"])
+        .arg(&x)
+        .arg("--out")
+        .arg(&out)
+        .assert()
+        .code(0);
+    assert_eq!(
+        std::fs::read_to_string(&out).unwrap(),
+        "Value\n2021-01-01 10:20:30\n08:30:00\n255:10:10\n01:30:00\n"
+    );
+}
+
+#[test]
 fn dates_import_as_iso_and_formatting_merges_outside_data_are_ignored() {
     let d = tempfile::tempdir().unwrap();
     let x = d.path().join("a.xlsx");

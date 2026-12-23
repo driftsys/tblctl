@@ -155,7 +155,17 @@ fn cell_text(d: &Data) -> String {
     match d {
         Data::Empty => String::new(),
         Data::Float(f) if f.fract() == 0.0 && f.abs() < 1e15 => format!("{}", *f as i64),
-        Data::DateTime(dt) if !dt.is_duration() => match dt.as_datetime() {
+        Data::DateTime(dt) if dt.is_duration() => {
+            hours_minutes_seconds((dt.as_f64() * MS_PER_DAY).round() as i64)
+        }
+        // A serial number from 0 to 1 is a time of day without a date. With
+        // the 1904 date system it can also be a time on 1904-01-01: the cell
+        // value does not hold the number format, which would tell them apart.
+        Data::DateTime(dt) if (0.0..1.0).contains(&dt.as_f64()) => {
+            let ms = (dt.as_f64() * MS_PER_DAY).round() as i64;
+            hours_minutes_seconds(ms % MS_PER_DAY as i64)
+        }
+        Data::DateTime(dt) => match dt.as_datetime() {
             Some(t) if t.time() == chrono::NaiveTime::MIN => t.format("%Y-%m-%d").to_string(),
             Some(t) => t.format("%Y-%m-%d %H:%M:%S").to_string(),
             None => d.to_string(),
@@ -166,8 +176,60 @@ fn cell_text(d: &Data) -> String {
             Some((date, time)) => format!("{date} {time}"),
             None => s.clone(),
         },
+        // ODS durations and times of day.
+        Data::DurationIso(s) => match iso_duration_ms(s) {
+            Some(ms) => hours_minutes_seconds(ms),
+            None => s.clone(),
+        },
         other => other.to_string(),
     }
+}
+
+const MS_PER_DAY: f64 = 86_400_000.0;
+
+/// `HH:MM:SS`, with `.mmm` when the milliseconds are not zero. The hours are
+/// not limited to 24.
+fn hours_minutes_seconds(ms: i64) -> String {
+    let sign = if ms < 0 { "-" } else { "" };
+    let ms = ms.unsigned_abs();
+    let (s, ms) = (ms / 1000, ms % 1000);
+    let text = format!("{sign}{:02}:{:02}:{:02}", s / 3600, s / 60 % 60, s % 60);
+    if ms == 0 {
+        text
+    } else {
+        format!("{text}.{ms:03}")
+    }
+}
+
+/// Milliseconds of an ISO 8601 duration in days, hours, minutes and seconds.
+fn iso_duration_ms(text: &str) -> Option<i64> {
+    let (sign, rest) = match text.strip_prefix('-') {
+        Some(rest) => (-1.0, rest),
+        None => (1.0, text),
+    };
+    let rest = rest.strip_prefix('P')?;
+    let (days, time) = rest.split_once('T').unwrap_or((rest, ""));
+    let mut total = 0.0;
+    let mut parts = 0;
+    for (mut part, units) in [
+        (days, &[('D', MS_PER_DAY)][..]),
+        (time, &[('H', 3_600_000.0), ('M', 60_000.0), ('S', 1000.0)]),
+    ] {
+        for (unit, ms) in units {
+            if let Some((number, rest)) = part.split_once(*unit) {
+                if !number.starts_with(|c: char| c.is_ascii_digit()) {
+                    return None;
+                }
+                total += number.parse::<f64>().ok()? * ms;
+                part = rest;
+                parts += 1;
+            }
+        }
+        if !part.is_empty() {
+            return None;
+        }
+    }
+    (parts > 0).then_some((sign * total).round() as i64)
 }
 
 fn workbook_tables(path: &Path, file: &str) -> Result<Vec<Grid>> {
@@ -487,6 +549,92 @@ mod ods {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn excel(value: f64, kind: calamine::ExcelDateTimeType, is_1904: bool) -> String {
+        cell_text(&Data::DateTime(calamine::ExcelDateTime::new(
+            value, kind, is_1904,
+        )))
+    }
+
+    #[test]
+    fn excel_durations_are_hours_minutes_and_seconds() {
+        for (value, text) in [
+            (0.0, "00:00:00"),
+            (0.0625, "01:30:00"),
+            (2.0, "48:00:00"),
+            (10.632060185185185, "255:10:10"),
+            (1.2345 / 86400.0, "00:00:01.235"),
+            (0.005 / 86400.0, "00:00:00.005"),
+            (59.9999 / 86400.0, "00:01:00"),
+            (0.9999999999, "24:00:00"),
+            (-0.0625, "-01:30:00"),
+        ] {
+            let kind = calamine::ExcelDateTimeType::TimeDelta;
+            assert_eq!(excel(value, kind, false), text, "{value}");
+        }
+    }
+
+    #[test]
+    fn excel_times_of_day_have_no_date() {
+        for is_1904 in [false, true] {
+            for (value, text) in [
+                (0.0, "00:00:00"),
+                (8.5 / 24.0, "08:30:00"),
+                (1.2341 / 86400.0, "00:00:01.234"),
+                (86399.0 / 86400.0, "23:59:59"),
+                (86399.5 / 86400.0, "23:59:59.500"),
+                // Rounds to midnight.
+                (0.9999999999, "00:00:00"),
+            ] {
+                let kind = calamine::ExcelDateTimeType::DateTime;
+                assert_eq!(excel(value, kind, is_1904), text, "{value} {is_1904}");
+            }
+        }
+        let kind = calamine::ExcelDateTimeType::DateTime;
+        // 1 is the first day of the 1900 date system.
+        assert_eq!(excel(1.0, kind, false), "1900-01-01");
+        assert_eq!(excel(1.5, kind, false), "1900-01-01 12:00:00");
+        assert_eq!(excel(-0.5, kind, false), "1899-12-30 12:00:00");
+        assert_eq!(excel(1.0, kind, true), "1904-01-02");
+        assert_eq!(excel(44197.0, kind, false), "2021-01-01");
+        assert_eq!(excel(44197.5, kind, false), "2021-01-01 12:00:00");
+    }
+
+    #[test]
+    fn iso_dates_at_midnight_have_no_time() {
+        for (iso, text) in [
+            ("2021-01-01", "2021-01-01"),
+            ("2021-01-01T00:00:00", "2021-01-01"),
+            ("2021-01-01T10:20:30", "2021-01-01 10:20:30"),
+        ] {
+            assert_eq!(cell_text(&Data::DateTimeIso(iso.into())), text, "{iso}");
+        }
+    }
+
+    #[test]
+    fn iso_durations_are_hours_minutes_and_seconds() {
+        for (iso, text) in [
+            ("PT08H30M00S", "08:30:00"),
+            ("PT255H10M10S", "255:10:10"),
+            ("P2DT1H", "49:00:00"),
+            ("PT90M", "01:30:00"),
+            ("PT10H10M10.123456S", "10:10:10.123"),
+            ("PT10.1236S", "00:00:10.124"),
+            ("-PT1H30M", "-01:30:00"),
+            // Not a duration in days and smaller units: kept as it is.
+            ("P1Y", "P1Y"),
+            ("PT", "PT"),
+            ("P1H", "P1H"),
+            ("PT1", "PT1"),
+            ("PT1H30", "PT1H30"),
+            ("P1DT1", "P1DT1"),
+            ("PT-1H", "PT-1H"),
+            ("PT+1H", "PT+1H"),
+            ("text", "text"),
+        ] {
+            assert_eq!(cell_text(&Data::DurationIso(iso.into())), text, "{iso}");
+        }
+    }
 
     #[test]
     fn only_a_workbook_with_pictures_has_images_unknown() {
