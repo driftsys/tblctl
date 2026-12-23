@@ -498,7 +498,7 @@ mod xls {
             );
             let chart = [bof, image.clone(), eof];
             assert_eq!(sheets(&workbook(&chart)), Some(vec![false]));
-            let after = [chart.concat(), image];
+            let after = [chart.concat(), image.clone(), image];
             assert_eq!(sheets(&workbook(&after)), Some(vec![true]));
         }
 

@@ -45,19 +45,20 @@ cells, formulas, images, meaningful colour, number of visible sheets).
   first row of the used range. The rule is
   [AD-0006](../decisions/0006-meaningful-colour-rule.md). For XLS, XLSB, ODS and
   DOCX colour is not detected.
-- Images are detected for XLSX and ODS. In XLSX, only the pictures that
-  `calamine` reports (`pictures_with_metadata`) count; charts and shapes are not
-  detected as images. In ODS, a sheet holds an image when its `table:table` in
-  `content.xml` has a `draw:frame` with a `draw:image` and no `draw:object` or
-  `draw:object-ole` (a chart or OLE object keeps its preview in a `draw:image`
-  and is not counted). In XLS and XLSB files `calamine` lists the workbook's
-  pictures (`pictures`) but not the sheet that holds each one. In a workbook
-  that holds pictures, every table that T0 does not skip gets the reason
-  `images unknown (XLS)` or `images unknown (XLSB)` and is T3. `calamine` does
-  not list a picture in the `ImData` record (Excel 5 and 95, `xlwt`).
+- Images are detected for XLSX and ODS, and for XLS as described below. In XLSX,
+  only the pictures that `calamine` reports (`pictures_with_metadata`) count;
+  charts and shapes are not detected as images. In ODS, a sheet holds an image
+  when its `table:table` in `content.xml` has a `draw:frame` with a `draw:image`
+  and no `draw:object` or `draw:object-ole` (a chart or OLE object keeps its
+  preview in a `draw:image` and is not counted). In XLS and XLSB files
+  `calamine` lists the workbook's pictures (`pictures`) but not the sheet that
+  holds each one. When it lists any, every table that T0 does not skip gets the
+  reason `images unknown (XLS)` or `images unknown (XLSB)` and is T3. `calamine`
+  does not list a picture in the `ImData` record (Excel 5 and 95, `xlwt`).
   `src/read.rs` finds these with the `cfb` crate and names their sheet, so only
-  that sheet has the reason `images`. A chart in the sheet is not searched. An
-  XLS file that cannot be searched gets `images unknown (XLS)`.
+  that sheet has the reason `images`. A chart in the sheet is not searched. When
+  an XLS file cannot be searched, every table that T0 does not skip gets
+  `images unknown (XLS)`, also when the file has no picture.
 - Dates are written as `YYYY-MM-DD`, or `YYYY-MM-DD HH:MM:SS` when the time is
   not midnight, for XLSX, XLS and XLSB dates and ODS ISO dates alike. A time of
   day without a date, and a duration, are written as `HH:MM:SS`, with `.mmm`
@@ -181,7 +182,7 @@ unreadable file and continue; `import` and `export` stop at the first error.
 
 - Colour detection for XLS, XLSB, ODS and DOCX (see Readers).
 - OCR of table pictures (out of scope for v0.1).
-- Merges in XLSB files, and images in XLS and XLSB files (these tables are T3
-  unless T0 skips them, see Readers).
+- Merges in XLSB files, and the sheet of a picture that `calamine` lists in an
+  XLS or XLSB file (these tables are T3 unless T0 skips them, see Readers).
 - A link stub for a source on another Windows drive than `--out`: the relative
   path is not valid.

@@ -125,18 +125,18 @@ def bitmap():
     return b"BM" + pack("<IHHI", 54 + len(pixels), 0, 0, 54) + header + pixels
 
 
-def xls_old_picture(path, hidden=False, stream="Workbook"):
-    """A picture in the older ImData record, which xlwt writes after the cells
-    of the sheet. `hidden` puts it on a hidden second sheet."""
+def xls_old_picture(path, *sheets, stream="Workbook"):
+    """Pictures in the older ImData record, which xlwt writes after the cells.
+    Each sheet is (name, rows, visible, picture)."""
     book = xlwt.Workbook()
-    sheet = book.add_sheet("Data")
-    for r, row in enumerate(DATA["t1-small"]):
-        for c, value in enumerate(row):
-            sheet.write(r, c, value)
-    if hidden:
-        sheet = book.add_sheet("Hidden")
-        sheet.visibility = 1
-    sheet.insert_bitmap_data(bitmap(), 4, 0)
+    for name, rows, visible, picture in sheets:
+        sheet = book.add_sheet(name)
+        sheet.visibility = 0 if visible else 1
+        for r, row in enumerate(rows):
+            for c, value in enumerate(row):
+                sheet.write(r, c, value)
+        if picture:
+            sheet.insert_bitmap_data(bitmap(), 4, 0)
     book.save(str(path))
     if stream != "Workbook":
         # The directory entry holds the name (64 bytes) and its length with the
@@ -288,9 +288,19 @@ def main():
     xls(ROOT / "t3-header-data-merged.xls", DATA["t3-header-data-merged"], True, span=(0, 1, 0, 0))
     xls(ROOT / "t0-picture.xls", DATA["t0-revision-history"], False, picture=True)
     xls(ROOT / "t3-picture.xls", DATA["t1-small"], False, picture=True)
-    xls_old_picture(ROOT / "t3-old-picture.xls")
-    xls_old_picture(ROOT / "t3-old-picture-book.xls", stream="Book")
-    xls_old_picture(ROOT / "t1-hidden-old-picture.xls", hidden=True)
+    small = DATA["t1-small"]
+    picture = ("Data", small, True, True)
+    xls_old_picture(ROOT / "t3-old-picture.xls", picture)
+    xls_old_picture(ROOT / "t3-old-picture-book.xls", picture, stream="Book")
+    xls_old_picture(ROOT / "t3-old-picture-after-hidden.xls", ("Hidden", [], False, False), picture)
+    xls_old_picture(
+        ROOT / "t1-hidden-old-picture.xls", ("Data", small, True, False), ("Hidden", [], False, True)
+    )
+    xls_old_picture(
+        ROOT / "t3-old-picture-second-sheet.xls",
+        ("Data", small, True, False),
+        ("Second", DATA["t3-merged"], True, True),
+    )
     xls_times(ROOT / "times.xls")
     xlsb(ROOT / "t0-revision-history.xlsb", DATA["t0-revision-history"])
     xlsb(ROOT / "t3-unknown-merges.xlsb", DATA["t1-small"])
