@@ -26,7 +26,7 @@ pub type Colour = (Option<String>, Option<String>);
 type ColourRef<'a> = (Option<&'a str>, Option<&'a str>);
 
 /// Returns `true` when the data cells carry colour that is not decoration.
-/// Each item is (row, col, colour); the default colour is no colour.
+/// Each item is (row, col, colour), where `C::default()` means no colour.
 ///
 /// With 4 or more data rows, colour is decorative when it depends only on the
 /// column and the parity of the row, and the two parities differ in every
@@ -136,7 +136,7 @@ impl SheetColour {
         let style = self.cell_style(row, col);
         let (fill, font) = self.colour_of(style);
         let link_font = font.is_some_and(|f| self.styles.link_fonts.iter().any(|l| l == f));
-        // Searches every hyperlink range, so it runs only for a link colour.
+        // Can search every hyperlink range, so it runs only for a link colour.
         let link = || {
             self.styles.links.get(style).copied().unwrap_or(false)
                 || self
@@ -1644,7 +1644,8 @@ mod tests {
 
     /// Styles: 0 plain (theme 1 font); 1 theme link font; 2 theme link font
     /// on a red fill; 3 red font; 4 based on the Hyperlink cell style, with
-    /// its RGB font; 5 that RGB font without the Hyperlink cell style.
+    /// its RGB font; 5 that RGB font without the Hyperlink cell style; 6 a red
+    /// fill.
     const LINK_STYLES: &str = r#"<styleSheet>
       <fonts>
         <font><color theme="1"/></font>
@@ -1661,6 +1662,7 @@ mod tests {
         <xf fontId="2" fillId="0" xfId="0"/>
         <xf fontId="3" fillId="0" xfId="1"/>
         <xf fontId="3" fillId="0" xfId="0"/>
+        <xf fontId="0" fillId="1" xfId="0"/>
       </cellXfs>
       <cellStyles><cellStyle name="Normal" xfId="0" builtinId="0"/>
         <cellStyle name="Hyperlink" xfId="1" builtinId="8"/></cellStyles>
@@ -1682,6 +1684,8 @@ mod tests {
         assert!(!with_links(&[("B3", 1)], &["B3"]));
         // A `ref` may be a range.
         assert!(!with_links(&[("B3", 1), ("C3", 1), ("B4", 1)], &["B3:C4"]));
+        // A sheet may have several ranges.
+        assert!(!with_links(&[("B3", 1), ("B4", 1)], &["B3", "B4"]));
         // The font of the Hyperlink cell style is a link font too.
         assert!(!with_links(&[("B3", 5)], &["B3"]));
     }
@@ -1703,6 +1707,20 @@ mod tests {
     fn a_link_cell_keeps_its_fill_and_any_other_font_colour() {
         assert!(with_links(&[("B3", 2)], &["B3"]));
         assert!(with_links(&[("B3", 3)], &["B3"]));
+        // A filled link looks like a filled cell with the default font.
+        assert!(!with_links(&column_b([6, 2, 6, 6]), &["B3"]));
+    }
+
+    #[test]
+    fn only_the_exact_theme_link_colours_are_link_colours() {
+        let with_font = |colour: &str| {
+            let styles = LINK_STYLES.replace(r#"theme="10""#, colour);
+            let body = plain_rows(&[("B3", 1)])
+                + r#"<hyperlinks><hyperlink ref="B3" r:id="rId1"/></hyperlinks>"#;
+            read_with_styles(&styles, &sheet(&body)).meaningful(START, END)
+        };
+        assert!(!with_font(r#"theme="11""#));
+        assert!(with_font(r#"theme="10" tint="0.4""#));
     }
 
     #[test]

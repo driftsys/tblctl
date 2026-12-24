@@ -122,9 +122,9 @@ when one of the columns is a status column; a row band that leaves out a used
 column can give a false T3; colours equal but encoded differently (`rgb` versus
 `theme`) compare as different; a link cell whose blue font is not a link colour
 (an `rgb` blue set directly), or a part of a link in the link colour in a cell
-with the default font colour, can give a false T3. Each cell with a link font
-colour is compared with every hyperlink range of its sheet, so a sheet with very
-many links takes longer.
+with the default font colour, can give a false T3. For a cell with a link font
+colour and no Hyperlink cell style, the hyperlink ranges of the sheet are
+searched one by one, so many such cells in a sheet with many links take longer.
 
 ## Commands
 
