@@ -22,8 +22,11 @@ use std::path::Path;
 /// Values are compared as strings and no theme is resolved.
 pub type Colour = (Option<String>, Option<String>);
 
+/// A `Colour` borrowed from the cell styles.
+type ColourRef<'a> = (Option<&'a str>, Option<&'a str>);
+
 /// Returns `true` when the data cells carry colour that is not decoration.
-/// Each item is (row, col, colour).
+/// Each item is (row, col, colour); the default colour is no colour.
 ///
 /// With 4 or more data rows, colour is decorative when it depends only on the
 /// column and the parity of the row, and the two parities differ in every
@@ -31,15 +34,15 @@ pub type Colour = (Option<String>, Option<String>);
 /// alternates in some columns only is meaningful. With fewer than 4 data rows,
 /// row parity is not evidence of banding, so cells are compared by column
 /// only. With exactly 1 data row, any coloured cell makes it meaningful.
-pub fn varies(cells: &[(u32, u32, Colour)]) -> bool {
+pub fn varies<C: PartialEq + Default>(cells: &[(u32, u32, C)]) -> bool {
     let mut rows: Vec<u32> = cells.iter().map(|(row, _, _)| *row).collect();
     rows.sort_unstable();
     rows.dedup();
     if rows.len() == 1 {
-        return cells.iter().any(|(_, _, colour)| *colour != (None, None));
+        return cells.iter().any(|(_, _, colour)| *colour != C::default());
     }
     let banded = rows.len() >= 4;
-    let mut seen: HashMap<(u32, u32), &Colour> = HashMap::new();
+    let mut seen: HashMap<(u32, u32), &C> = HashMap::new();
     for (row, col, colour) in cells {
         let key = (*col, if banded { row % 2 } else { 0 });
         match seen.get(&key) {
@@ -93,17 +96,17 @@ pub struct SheetColour {
 }
 
 impl SheetColour {
-    fn colour_of(&self, style: usize) -> Colour {
+    fn colour_of(&self, style: usize) -> ColourRef<'_> {
         self.styles
             .colours
             .get(style)
-            .cloned()
-            .unwrap_or((None, None))
+            .map(|(fill, font)| (fill.as_deref(), font.as_deref()))
+            .unwrap_or_default()
     }
 
     /// Colour of one cell.
     #[cfg(test)]
-    fn cell_colour(&self, row: u32, col: u32) -> Colour {
+    fn cell_colour(&self, row: u32, col: u32) -> ColourRef<'_> {
         self.colour_of(self.cell_style(row, col))
     }
 
@@ -129,18 +132,19 @@ impl SheetColour {
     /// Hyperlink cell style) whose font colour is a link colour takes the
     /// font colour of style 0; its fill is kept. A link cell with any other
     /// font colour keeps it.
-    fn data_colour(&self, row: u32, col: u32) -> Colour {
+    fn data_colour(&self, row: u32, col: u32) -> ColourRef<'_> {
         let style = self.cell_style(row, col);
         let (fill, font) = self.colour_of(style);
-        let link = self.styles.links.get(style).copied().unwrap_or(false)
-            || self
-                .hyperlinks
-                .iter()
-                .any(|&(r0, c0, r1, c1)| (r0..=r1).contains(&row) && (c0..=c1).contains(&col));
-        let link_font = font
-            .as_deref()
-            .is_some_and(|f| self.styles.link_fonts.iter().any(|l| l == f));
-        if link && link_font {
+        let link_font = font.is_some_and(|f| self.styles.link_fonts.iter().any(|l| l == f));
+        // Searches every hyperlink range, so it runs only for a link colour.
+        let link = || {
+            self.styles.links.get(style).copied().unwrap_or(false)
+                || self
+                    .hyperlinks
+                    .iter()
+                    .any(|&(r0, c0, r1, c1)| (r0..=r1).contains(&row) && (c0..=c1).contains(&col))
+        };
+        if link_font && link() {
             (fill, self.colour_of(0).1)
         } else {
             (fill, font)
@@ -168,7 +172,7 @@ impl SheetColour {
         // A part of a text can repeat the colour of the default font or of its
         // cell. Any other colour marks that part.
         let marked = self.runs.iter().any(|(row, col, colour)| {
-            let same = |style| self.colour_of(style).1.as_ref() == Some(colour);
+            let same = |style| self.colour_of(style).1 == Some(colour.as_str());
             (first_row..=end.0).contains(row)
                 && (start.1..=end.1).contains(col)
                 && !same(0)
@@ -1726,7 +1730,7 @@ mod tests {
             <cellXfs><xf fontId="0" fillId="0"/><xf fontId="1" fillId="0"/>
             <xf fontId="2" fillId="0"/></cellXfs></styleSheet>"#;
         let facts = read_with_styles(styles, &sheet(""));
-        assert_eq!([facts.colour_of(1), facts.colour_of(2)], [none(), none()]);
+        assert_eq!([facts.colour_of(1), facts.colour_of(2)], [(None, None); 2]);
     }
 
     #[test]
@@ -1739,8 +1743,8 @@ mod tests {
             <cellXfs><xf fontId="0" fillId="0"/><xf fontId="0" fillId="1"/>
             <xf fontId="0" fillId="2"/></cellXfs></styleSheet>"#;
         let sc = read_with_styles(styles, &sheet(""));
-        assert_eq!(sc.colour_of(1), (Some("default".to_string()), None));
-        assert_eq!(sc.colour_of(2), none());
+        assert_eq!(sc.colour_of(1), (Some("default"), None));
+        assert_eq!(sc.colour_of(2), (None, None));
     }
 
     #[test]
