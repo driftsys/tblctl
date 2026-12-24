@@ -29,8 +29,7 @@ cells, formulas, images, meaningful colour, number of visible sheets).
   (`table:number-rows-spanned`, `table:number-columns-spanned`). The XLSB reader
   does not expose merges, so XLSB merges are not detected. Because merged data
   cells cannot be ruled out, every XLSB table that T0 does not skip gets the
-  reason `merged cells
-  unknown (XLSB)` and is T3.
+  reason `merged cells unknown (XLSB)` and is T3.
 - Colour is read for XLSX and XLSM only, by `src/colour.rs` with `zip` +
   `quick-xml` from `xl/styles.xml`, `xl/sharedStrings.xml` (the colours of parts
   of a text), `xl/workbook.xml` (the sheet names), the workbook relationships
