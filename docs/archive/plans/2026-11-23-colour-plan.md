@@ -30,8 +30,7 @@ already does for ODS and DOCX). `read.rs` sets a new `Facts.colour`, and
 - Decorative iff every data cell's colour depends only on (column, row parity).
 - Any `conditionalFormatting` whose `sqref` overlaps a data cell = meaningful.
 - Only `Sheets::Xlsx` (XLSX and XLSM) is checked. Other formats:
-  `colour =
-  false`.
+  `colour = false`.
 - Reason text: exactly `colour`.
 - Commit scopes allowed: cli, check, classify, import, export, docs, ci, hooks,
   deps, repo, install, release. Use `classify`.
@@ -109,8 +108,7 @@ already does for ODS and DOCX). `read.rs` sets a new `Facts.colour`, and
 Reading steps: `xl/styles.xml` → `fonts`, `fills`, `cellXfs` (each `xf` has
 `fontId`, `fillId`); `xl/workbook.xml` `sheet name r:id` +
 `xl/_rels/workbook.xml.rels` `Relationship Id Target` → sheet part path (Review
-Focus 5); each sheet part → `col min max style`, `row r s
-customFormat`,
+Focus 5); each sheet part → `col min max style`, `row r s customFormat`,
 `c r s`, `conditionalFormatting sqref`. Parse A1 references to zero-based (row,
 col).
 
@@ -185,6 +183,5 @@ col).
       detected in XLS, XLSB, ODS or DOCX."
 - [ ] **Step 5: Run** `just build` — expected: success.
 - [ ] **Step 6: Commit**
-      `feat(classify): classify tables with meaningful
-      colour as T3` (body
+      `feat(classify): classify tables with meaningful colour as T3` (body
       `Closes #8`).

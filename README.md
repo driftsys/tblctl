@@ -126,8 +126,7 @@ file. The output is byte-identical for the same input.
 
 Merged data cells are detected in XLSX, XLS, ODS and DOCX. They cannot be read
 from XLSB, so every XLSB table that T0 does not skip is T3 (link) with the
-reason `merged cells
-unknown (XLSB)`. Images are detected in XLSX, ODS and DOCX,
+reason `merged cells unknown (XLSB)`. Images are detected in XLSX, ODS and DOCX,
 and in XLS when they use the picture record of Excel 5 and 95. For other
 pictures in XLS and XLSB, `calamine` lists them but not their sheet, so every
 table of a workbook that holds such pictures, except one that T0 skips, is T3
