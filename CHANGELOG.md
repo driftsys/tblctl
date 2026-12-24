@@ -1,5 +1,38 @@
 # Changelog
 
+## [0.3.1] (2026-12-24)
+
+### Bug Fixes
+
+- **classify:** detect colour on a part of a text ([#34]) ([bab8e53]), refs
+  [#13]
+- **classify:** stop three silent losses of colour ([#33]) ([787fe34]), refs
+  [#13]
+- **classify:** find pictures in the older XLS picture record ([#31])
+  ([2645aa8]), closes [#30]
+- **import:** escape a backslash in a link stub ([#32]) ([7f760c9]), closes
+  [#27]
+
+### Performance
+
+- **classify:** compare cell colours without copying them ([#35]) ([0a01b31]),
+  refs [#13]
+
+[0.3.1]: https://github.com/driftsys/tblctl/compare/v0.3.0...v0.3.1
+[bab8e53]: https://github.com/driftsys/tblctl/commit/bab8e53
+[#34]: https://github.com/driftsys/tblctl/issues/34
+[#13]: https://github.com/driftsys/tblctl/issues/13
+[787fe34]: https://github.com/driftsys/tblctl/commit/787fe34
+[#33]: https://github.com/driftsys/tblctl/issues/33
+[2645aa8]: https://github.com/driftsys/tblctl/commit/2645aa8
+[#31]: https://github.com/driftsys/tblctl/issues/31
+[#30]: https://github.com/driftsys/tblctl/issues/30
+[7f760c9]: https://github.com/driftsys/tblctl/commit/7f760c9
+[#32]: https://github.com/driftsys/tblctl/issues/32
+[#27]: https://github.com/driftsys/tblctl/issues/27
+[0a01b31]: https://github.com/driftsys/tblctl/commit/0a01b31
+[#35]: https://github.com/driftsys/tblctl/issues/35
+
 ## [0.3.0] (2026-12-23)
 
 ### Bug Fixes
