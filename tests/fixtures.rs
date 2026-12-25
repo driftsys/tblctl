@@ -1,5 +1,6 @@
 //! Classification and imported values of committed files. Python is only needed
-//! to regenerate the generated ones; the files in `calamine/` are copies.
+//! to regenerate the generated ones; the files in `calamine/` are copies,
+//! and Word saved the file in `word/`.
 
 use assert_cmd::Command;
 use serde_json::{json, Value};
@@ -393,5 +394,40 @@ fn generated_xls_and_xlsb_cell_values_are_read() {
     assert_eq!(
         import("t3-unknown-merges.xlsb", "Data"),
         ["Item,Value", "Limit,10"]
+    );
+}
+
+#[test]
+fn docx_saved_by_word() {
+    let path = "tests/fixtures/word/tables.docx";
+    let out = Command::cargo_bin("tblctl")
+        .unwrap()
+        .args(["classify", "--json", path])
+        .output()
+        .unwrap();
+    assert_eq!(out.status.code(), Some(0), "{out:?}");
+    let v: Value = serde_json::from_slice(&out.stdout).unwrap();
+    let table = |name, rule, target, columns, reasons: &[&str]| {
+        json!({
+            "file": path, "table": name, "rule": rule, "target": target,
+            "rows": 2, "columns": columns, "reasons": reasons,
+        })
+    };
+    assert_eq!(
+        v["results"],
+        json!([
+            table("table 1", "t0", "skip", 4, &["revision history"]),
+            table("table 2", "t1", "markdown", 3, &[]),
+            table("table 3", "t3", "link", 3, &["merged data cells"]),
+        ])
+    );
+    assert_eq!(
+        import("word/tables.docx", "table 2"),
+        ["Name,Unit,Limit", "Speed,km/h,120", "Force,kN,12.5"]
+    );
+    // "Result" spans two columns, and "Cold" spans two rows.
+    assert_eq!(
+        import("word/tables.docx", "table 3"),
+        ["Test,Result,Result", "Cold,Start,Pass", "Cold,Stop,Fail"]
     );
 }
