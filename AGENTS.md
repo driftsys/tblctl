@@ -23,7 +23,8 @@ just release    # git-std bump (changelog + tag) on a clean, CI-green main
 ```
 
 CI (`.github/workflows/ci.yml`) runs only `just` recipes. Releases are built by
-cargo-dist (`release.yml`) on a `v*` tag.
+cargo-dist (`release.yml`) on a `v*` tag; `publish-crate.yml` then publishes the
+crate to crates.io.
 
 ## Agent skill
 
