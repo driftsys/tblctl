@@ -33,9 +33,8 @@ jobs:
           fetch-depth: 0
           persist-credentials: false
       - uses: dtolnay/rust-toolchain@stable
-      - name: Publish the crate
-        env:
-          CARGO_REGISTRY_TOKEN: ${{ secrets.CARGO_REGISTRY_TOKEN }}
+      - name: Check the tag
+        id: check
         run: |
           set -euo pipefail
           git merge-base --is-ancestor HEAD origin/main || {
@@ -51,8 +50,21 @@ jobs:
           # crates.io answers the default User-Agent of curl with 403.
           status=$(curl -s -o /dev/null -w '%{http_code}' --user-agent crate-version-check \
             "https://crates.io/api/v1/crates/$name/$version")
-          if [ "$status" = 200 ]; then
-            echo "$name $version is already published"
-            exit 0
-          fi
-          cargo publish --locked
+          case "$status" in
+            200) echo "$name $version is already published" ;;
+            404) echo "publish=true" >> "$GITHUB_OUTPUT" ;;
+            *)
+              echo "crates.io answered $status for $name $version" >&2
+              exit 1
+              ;;
+          esac
+      # This builds the crate and runs the build scripts of its dependencies,
+      # so it does not get the token.
+      - name: Build the package
+        if: steps.check.outputs.publish == 'true'
+        run: cargo package --locked
+      - name: Publish the crate
+        if: steps.check.outputs.publish == 'true'
+        env:
+          CARGO_REGISTRY_TOKEN: ${{ secrets.CARGO_REGISTRY_TOKEN }}
+        run: cargo publish --locked --no-verify
