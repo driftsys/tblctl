@@ -425,4 +425,9 @@ fn docx_saved_by_word() {
         import("word/tables.docx", "table 2"),
         ["Name,Unit,Limit", "Speed,km/h,120", "Force,kN,12.5"]
     );
+    // "Result" spans two columns, and "Cold" spans two rows.
+    assert_eq!(
+        import("word/tables.docx", "table 3"),
+        ["Test,Result,Result", "Cold,Start,Pass", "Cold,Stop,Fail"]
+    );
 }
