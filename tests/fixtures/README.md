@@ -6,10 +6,10 @@ them. The files in `calamine/` and `word/` were saved by office applications
 (see below).
 `tests/fixtures.rs` runs `tblctl classify --json` on each committed file. It
 checks the exact rule, reasons and dimensions, for the generated files also the
-target and the summary, and for the file in `word/` also the target. For `t3-old-picture-second-sheet.xls` it checks the
-reasons of both tables only. For some files it also runs
-`tblctl import --as csv` and checks the cell values. Normal Rust test runs do
-not use Python or regenerate files.
+target and the summary, and for the file in `word/` also the target. For
+`t3-old-picture-second-sheet.xls` it checks the reasons of both tables only. For
+some files it also runs `tblctl import --as csv` and checks the cell values.
+Normal Rust test runs do not use Python or regenerate files.
 
 ## Coverage
 
