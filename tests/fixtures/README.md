@@ -2,7 +2,8 @@
 
 The files directly in this folder are generated test inputs, not files authored
 in Excel, LibreOffice or Word. No office application is needed to regenerate
-them. The files in `calamine/` were saved by office applications (see below).
+them. The files in `calamine/` and `word/` were saved by office applications
+(see below).
 `tests/fixtures.rs` runs `tblctl classify --json` on each committed file. It
 checks the exact rule, reasons and dimensions, and for the generated files also
 the target and the summary. For `t3-old-picture-second-sheet.xls` it checks the
@@ -52,7 +53,11 @@ without changes under its MIT licence (`calamine/LICENSE-MIT.md`):
 - `date.xls`, `date.xlsb` and `date.ods`: dates and numbers.
 - `merged_range.xls`: merges across rows, columns and both.
 
-There is no DOCX file saved by Word yet.
+`word/tables.docx` was saved by Word 16.118 for Mac, with invented content: a
+revision history, a small table, and a table with merges across rows and
+columns. After Word saved it, these parts were removed, with the references to
+them: the sensitivity label that the Office account adds, and three empty
+footers. The other parts are as Word wrote them.
 
 ## Generation
 
