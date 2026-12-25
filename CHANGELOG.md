@@ -1,5 +1,15 @@
 # Changelog
 
+## [0.3.2] (2026-12-25)
+
+### Documentation
+
+- **repo:** format with prim 0.11 ([#36]) ([eae8ec5])
+
+[0.3.2]: https://github.com/driftsys/tblctl/compare/v0.3.1...v0.3.2
+[eae8ec5]: https://github.com/driftsys/tblctl/commit/eae8ec5
+[#36]: https://github.com/driftsys/tblctl/issues/36
+
 ## [0.3.1] (2026-12-24)
 
 ### Bug Fixes
